@@ -3,6 +3,7 @@ use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
 use crate::{
+    asset_storage::AssetStorage,
     database::{
         CatalogDb,
         music::{LinkAudio, MusicDb},
@@ -18,11 +19,15 @@ pub mod audio_processing {
 
 pub struct AudioProcessingService {
     catalog_db: Arc<CatalogDb>,
+    raw_audio_storage: Arc<AssetStorage>,
 }
 
 impl AudioProcessingService {
-    pub fn new(catalog_db: Arc<CatalogDb>) -> Self {
-        AudioProcessingService { catalog_db }
+    pub fn new(catalog_db: Arc<CatalogDb>, raw_audio_storage: Arc<AssetStorage>) -> Self {
+        AudioProcessingService {
+            catalog_db,
+            raw_audio_storage,
+        }
     }
 }
 
@@ -62,7 +67,8 @@ impl AudioProcessing for AudioProcessingService {
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        self.catalog_db
+        let raw_audio_id = self
+            .catalog_db
             .link_music_audio(
                 req.music_id,
                 &LinkAudio {
@@ -73,10 +79,9 @@ impl AudioProcessing for AudioProcessingService {
             .await
             .map_err(|_| Status::internal("failed to link audio"))?;
 
-        self.catalog_db
-            .update_upload_status(req.music_id, "uploaded")
-            .await
-            .map_err(|_| Status::internal("fail"))?;
+        if let Some(raw_audio_id) = raw_audio_id {
+            let _ = self.raw_audio_storage.remove_asset(&raw_audio_id).await;
+        }
 
         Ok(Response::new(Empty {}))
     }

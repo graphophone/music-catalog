@@ -216,7 +216,7 @@ impl MusicDb for CatalogDb {
         let res = sqlx::query!(
             r"
             DELETE FROM music
-            WHERE id = $1
+            WHERE id = $1 AND (upload_status = 'uploaded' OR upload_status = 'upload_failed')
             RETURNING id, thumbnail_id, audio_id, raw_audio_id;",
             music_id,
         )
@@ -300,7 +300,8 @@ impl MusicDb for CatalogDb {
             UPDATE music SET
                 upload_status = 'waiting_for_processing',
                 raw_audio_id = $2
-            WHERE id = $1 AND raw_audio_id IS NULL;",
+            WHERE id = $1 AND
+                (upload_status = 'audio_not_uploaded' OR upload_status = 'upload_failed');",
             music_id,
             raw_audio_id
         )

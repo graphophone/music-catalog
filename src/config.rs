@@ -33,7 +33,7 @@ pub struct RustfsConfig {
     pub endpoint_url: String,
     pub deployed_url: String,
     pub region: String,
-    pub thumbnails_bucket: String,
+    pub thumbnail_bucket: String,
     pub raw_audio_bucket: String,
     pub hls_audio_bucket: String,
 }

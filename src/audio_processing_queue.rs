@@ -7,8 +7,11 @@ pub struct AudioProcessingQueue {
 
 impl AudioProcessingQueue {
     pub async fn build(conf: &config::RabbitmqConfig) -> anyhow::Result<Self> {
-        let connection =
-            lapin::Connection::connect(&conf.addr, lapin::ConnectionProperties::default()).await?;
+        let connection = lapin::Connection::connect(
+            &conf.addr,
+            lapin::ConnectionProperties::default().enable_auto_recover(),
+        )
+        .await?;
 
         let queue = lapin::types::ShortString::from(conf.queue.as_ref());
 

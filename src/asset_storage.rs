@@ -132,6 +132,8 @@ impl AssetStorage {
                 } else {
                     break;
                 }
+            } else {
+                break;
             }
         }
 

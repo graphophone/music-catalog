@@ -13,7 +13,6 @@ service Music {
     rpc UploadMusicAudio(UploadAssetReq) returns (UploadAssetRes);
     rpc NotifyUploadMusicAudio(NotifyUploadAssetReq) returns (Empty);
     rpc RemoveMusic(RemoveMusicReq) returns (Empty);
-    rpc LinkMusicAudio(LinkMusicAudioReq) returns (Empty);
     rpc RequestMusicPlay(MusicId) returns (MusicPlayResponse);
 
     rpc GetUserMusic(UserMusicReq) returns (UserMusicPage);
@@ -116,7 +115,7 @@ message MusicId {
 }
 
 message MusicPlayResponse {
-    string hls_master_id = 1;
+    string hls_master_url = 1;
 }
 
 message Category {

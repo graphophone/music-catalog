@@ -4,6 +4,7 @@ use tonic::transport::Server;
 use tower_http::trace::TraceLayer;
 
 use crate::{
+    asset_storage::AssetStorage,
     audio_processing_queue::AudioProcessingQueue,
     database::CatalogDb,
     services::{
@@ -29,19 +30,31 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         .init();
 
     let catalog_db = Arc::new(CatalogDb::build(&conf).await?);
-
     let audio_processing_queue = Arc::new(AudioProcessingQueue::build(&conf.rabbitmq).await?);
+    let (thumbnail_storage, raw_audio_storage, hls_storage) = tokio::try_join!(
+        AssetStorage::build(conf.rustfs.thumbnail_bucket.clone(), &conf.rustfs),
+        AssetStorage::build(conf.rustfs.raw_audio_bucket.clone(), &conf.rustfs),
+        AssetStorage::build(conf.rustfs.hls_audio_bucket.clone(), &conf.rustfs),
+    )?;
+    let (thumbnail_storage, raw_audio_storage, hls_storage) = (
+        Arc::new(thumbnail_storage),
+        Arc::new(raw_audio_storage),
+        Arc::new(hls_storage),
+    );
 
     let addr: SocketAddr = "0.0.0.0:8080".parse()?;
     let music_service = MusicService::build(
-        &conf.rustfs,
         Arc::clone(&catalog_db),
+        Arc::clone(&thumbnail_storage),
+        Arc::clone(&raw_audio_storage),
+        Arc::clone(&hls_storage),
         audio_processing_queue,
     )
     .await?;
     let categories_service = CategoriesService::build(Arc::clone(&catalog_db));
     let likes_service = LikesService::build(Arc::clone(&catalog_db));
-    let audio_processing_service = AudioProcessingService::new(Arc::clone(&catalog_db));
+    let audio_processing_service =
+        AudioProcessingService::new(Arc::clone(&catalog_db), Arc::clone(&raw_audio_storage));
 
     println!("serving music catalog grpc api: {}", &addr);
     Server::builder()

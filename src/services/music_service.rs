@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use crate::asset_storage::AssetStorage;
 use crate::audio_processing_queue::AudioProcessingQueue;
-use crate::config::RustfsConfig;
 use crate::database;
 use crate::database::CatalogDb;
 use crate::database::music::MusicDb;
@@ -22,27 +21,23 @@ pub struct MusicService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
     raw_audio_storage: Arc<AssetStorage>,
-    hls_audio_storage: Arc<AssetStorage>,
+    hls_storage: Arc<AssetStorage>,
     audio_processing_queue: Arc<AudioProcessingQueue>,
 }
 
 impl MusicService {
     pub async fn build(
-        storage_conf: &RustfsConfig,
         music_db: Arc<CatalogDb>,
+        thumbnail_storage: Arc<AssetStorage>,
+        raw_audio_storage: Arc<AssetStorage>,
+        hls_storage: Arc<AssetStorage>,
         audio_processing_queue: Arc<AudioProcessingQueue>,
     ) -> anyhow::Result<MusicService> {
-        let (is, ras, sas) = tokio::try_join!(
-            AssetStorage::build(storage_conf.thumbnails_bucket.clone(), storage_conf),
-            AssetStorage::build(storage_conf.raw_audio_bucket.clone(), storage_conf),
-            AssetStorage::build(storage_conf.hls_audio_bucket.clone(), storage_conf),
-        )?;
-
         Ok(MusicService {
             catalog_db: music_db,
-            thumbnail_storage: Arc::new(is),
-            raw_audio_storage: Arc::new(ras),
-            hls_audio_storage: Arc::new(sas),
+            thumbnail_storage,
+            raw_audio_storage,
+            hls_storage,
             audio_processing_queue,
         })
     }
@@ -226,42 +221,13 @@ impl Music for MusicService {
         }
 
         if let Some(_) = assets.audio_id {
-            let hls_storage = Arc::clone(&self.hls_audio_storage);
+            let hls_storage = Arc::clone(&self.hls_storage);
             tokio::spawn(async move {
                 let _ = hls_storage
                     .remove_objects_with_prefix(format!("{}/", req.music_id))
                     .await;
             });
         };
-
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn link_music_audio(
-        &self,
-        req: Request<LinkMusicAudioReq>,
-    ) -> Result<Response<Empty>, Status> {
-        let req = req.into_inner();
-
-        let link = database::music::LinkAudio {
-            audio_id: req.audio_id,
-            duration_seconds: req.duration_seconds,
-        };
-        let query_res = self.catalog_db.link_music_audio(req.music_id, &link).await;
-
-        let raw_audio_id = match query_res {
-            Ok(v) => v,
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        };
-
-        if let Some(raw_audio_id) = raw_audio_id {
-            let raw_audio_storage = Arc::clone(&self.raw_audio_storage);
-            tokio::spawn(async move {
-                let raw_audio_id = raw_audio_id;
-                let _ = raw_audio_storage.remove_asset(&raw_audio_id).await;
-            });
-        }
 
         Ok(Response::new(Empty {}))
     }
@@ -281,7 +247,7 @@ impl Music for MusicService {
         };
 
         Ok(Response::new(MusicPlayResponse {
-            hls_master_id: hls_id,
+            hls_master_url: self.hls_storage.prepare_asset_id(&hls_id),
         }))
     }
 
@@ -318,7 +284,8 @@ impl Music for MusicService {
             .await
             .map_err(|_| Status::internal("failed to set raw audio"))?;
 
-        self.audio_processing_queue
+        let res = self
+            .audio_processing_queue
             .send_audio_processing_request(req.music_id, &req.asset_id)
             .await
             .map_err(|e| {
@@ -326,7 +293,15 @@ impl Music for MusicService {
                     "failed to send audio processing request: {}",
                     e.to_string()
                 ))
-            })?;
+            });
+
+        if let Err(e) = res {
+            let _ = self
+                .catalog_db
+                .update_upload_status(req.music_id, "upload_failed")
+                .await;
+            return Err(e);
+        }
 
         Ok(Response::new(Empty {}))
     }
