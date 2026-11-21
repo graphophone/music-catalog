@@ -47,9 +47,8 @@ impl LikesDb for CatalogDb {
                 JOIN music T
                 ON TL.music_id = T.id
                 WHERE TL.user_id = $1
-                ORDER BY created_at DESC
-                LIMIT $2 OFFSET $3;
-            ",
+                ORDER BY TL.created_at DESC
+                LIMIT $2 OFFSET $3;",
             user_id,
             page_size as i64,
             offset as i64

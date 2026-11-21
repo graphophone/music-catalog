@@ -38,9 +38,25 @@ pub trait MusicDb {
         page_number: i32,
         requester_id: Option<i64>,
     ) -> Result<(Vec<UserMusic>, i64), sqlx::Error>;
+    async fn get_music_by_ids(&self, ids: &[i64]) -> sqlx::Result<Vec<ShortMusicEntry>>;
 }
 
 impl MusicDb for CatalogDb {
+    async fn get_music_by_ids(&self, ids: &[i64]) -> sqlx::Result<Vec<ShortMusicEntry>> {
+        let res = sqlx::query_as!(
+            ShortMusicEntry,
+            r"
+            SELECT id, title
+            FROM music
+            WHERE id IN (SELECT * FROM UNNEST($1::bigint[]));",
+            ids
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(res)
+    }
+
     async fn get_user_music(
         &self,
         user_id: i64,
@@ -345,6 +361,11 @@ pub struct FullMusic {
     pub categories: Vec<CategoryData>,
     pub upload_status: String,
     pub created_at: time::OffsetDateTime,
+}
+
+pub struct ShortMusicEntry {
+    pub id: i64,
+    pub title: String,
 }
 
 pub struct UserMusic {

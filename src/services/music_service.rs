@@ -357,4 +357,27 @@ impl Music for MusicService {
             total_pages,
         }))
     }
+
+    async fn get_music_by_ids(
+        &self,
+        req: Request<MusicIds>,
+    ) -> Result<Response<ShortMusicPage>, Status> {
+        let req = req.into_inner();
+
+        let music = self
+            .catalog_db
+            .get_music_by_ids(&req.music_ids)
+            .await
+            .map_err(|_| Status::internal("failed to get music"))?
+            .into_iter()
+            .map(|v| ShortMusicEntry {
+                id: v.id,
+                title: v.title,
+            })
+            .collect();
+
+        Ok(Response::new(ShortMusicPage {
+            music_entries: music,
+        }))
+    }
 }

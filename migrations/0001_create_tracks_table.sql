@@ -41,5 +41,9 @@ CREATE TABLE IF NOT EXISTS music_categories (
 CREATE TABLE IF NOT EXISTS music_likes (
     user_id BIGINT NOT NULL,
     music_id BIGINT REFERENCES music (id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     UNIQUE (user_id, music_id)
 );
+
+CREATE INDEX idx_music_likes
+ON music_likes (music_id, created_at);
