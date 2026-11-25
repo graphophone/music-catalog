@@ -15,6 +15,7 @@ use crate::{
         categories_service::{CategoriesServer, CategoriesService},
         likes_service::{LikesService, likes::likes_server::LikesServer},
         music_service::{MusicServer, MusicService},
+        playlists_service::{PlaylistsService, playlists::playlists_server::PlaylistsServer},
     },
 };
 
@@ -51,8 +52,10 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         audio_processing_queue,
     )
     .await?;
-    let categories_service = CategoriesService::build(Arc::clone(&catalog_db));
-    let likes_service = LikesService::build(Arc::clone(&catalog_db));
+    let categories_service = CategoriesService::new(Arc::clone(&catalog_db));
+    let likes_service = LikesService::new(Arc::clone(&catalog_db));
+    let playlists_service =
+        PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
     let audio_processing_service =
         AudioProcessingService::new(Arc::clone(&catalog_db), Arc::clone(&raw_audio_storage));
 
@@ -63,6 +66,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         .add_service(CategoriesServer::new(categories_service))
         .add_service(LikesServer::new(likes_service))
         .add_service(AudioProcessingServer::new(audio_processing_service))
+        .add_service(PlaylistsServer::new(playlists_service))
         .serve(addr)
         .await?;
     println!("music catalog server is down");

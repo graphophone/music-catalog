@@ -19,7 +19,7 @@ pub struct CategoriesService {
 }
 
 impl CategoriesService {
-    pub fn build(catalog_db: Arc<CatalogDb>) -> CategoriesService {
+    pub fn new(catalog_db: Arc<CatalogDb>) -> Self {
         CategoriesService { catalog_db }
     }
 }

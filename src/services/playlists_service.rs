@@ -16,13 +16,22 @@ pub mod playlists {
     tonic::include_proto!("playlists");
 }
 
-pub struct PlaylistService {
+pub struct PlaylistsService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
 }
 
+impl PlaylistsService {
+    pub fn new(catalog_db: Arc<CatalogDb>, thumbnail_storage: Arc<AssetStorage>) -> Self {
+        PlaylistsService {
+            catalog_db,
+            thumbnail_storage,
+        }
+    }
+}
+
 #[async_trait]
-impl Playlists for PlaylistService {
+impl Playlists for PlaylistsService {
     async fn create_playlist(
         &self,
         req: Request<CreatePlaylistReq>,

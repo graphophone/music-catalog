@@ -17,7 +17,7 @@ pub struct LikesService {
 }
 
 impl LikesService {
-    pub fn build(catalog_db: Arc<CatalogDb>) -> LikesService {
+    pub fn new(catalog_db: Arc<CatalogDb>) -> Self {
         LikesService { catalog_db }
     }
 }
