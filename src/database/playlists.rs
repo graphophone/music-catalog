@@ -105,7 +105,7 @@ impl PlaylistsDb for CatalogDb {
                 LIMIT 1
             )
             SELECT
-                P.id playlist_id,
+                P.id,
                 P.name,
                 P.uploader_id,
                 PT.thumbnail_id
@@ -113,7 +113,8 @@ impl PlaylistsDb for CatalogDb {
             LEFT JOIN cte PT
             ON PT.playlist_id = P.id
             WHERE P.uploader_id = $1 AND P.id > $2
-            ORDER BY P.created_at;",
+            ORDER BY P.created_at
+            LIMIT 10;",
             uploader_id,
             last_id.unwrap_or(-1),
         )
@@ -180,7 +181,7 @@ impl PlaylistsDb for CatalogDb {
 
 #[derive(Deserialize)]
 pub struct PlaylistEntry {
-    pub playlist_id: i64,
+    pub id: i64,
     pub name: String,
     pub uploader_id: i64,
     pub thumbnail_id: Option<String>,

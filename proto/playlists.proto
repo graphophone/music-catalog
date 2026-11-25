@@ -7,8 +7,8 @@ service Playlists {
     rpc RemovePlaylist(PlaylistId) returns (Empty);
     rpc CheckUploader(CheckUploaderReq) returns (Empty);
     rpc UpdatePlaylist(UpdatePlaylistReq) returns (Empty);
-    rpc GetPlaylistsForUser(UserId) returns (PlaylistsPage);
-    rpc GetPlaylistMusic(PlaylistId) returns (PlaylistMusic);
+    rpc GetPlaylistsForUser(UserPlaylistsReq) returns (PlaylistsPage);
+    rpc GetPlaylistMusic(PlaylistMusicReq) returns (MusicPage);
     rpc TogglePlaylistMusic(TogglePlaylistMusicReq) returns (Empty);
 }
 
@@ -28,6 +28,12 @@ message PlaylistId {
     int64 playlist_id = 1;
 }
 
+message PlaylistMusicReq {
+    int64 playlist_id = 1;
+    optional int64 last_id = 2;
+    optional int64 requester_id = 3;
+}
+
 message PlaylistEntry {
     int64 id = 1;
     string name = 2;
@@ -35,17 +41,17 @@ message PlaylistEntry {
     optional string thumbnail_id = 4;
 }
 
-message UserId {
-    int64 user_id = 1;
+message UserPlaylistsReq {
+    int64 uploader_id = 1;
+    optional int64 last_id = 2;
 }
 
 message PlaylistsPage {
-    int64 total_pages = 1;
-    repeated PlaylistEntry playlist_entries = 2;
+    repeated PlaylistEntry playlist_entries = 1;
 }
 
-message PlaylistMusic {
-    repeated int64 music_ids = 1;
+message MusicPage {
+    repeated MusicEntry music_entries = 1;
 }
 
 message CheckUploaderReq {
@@ -56,4 +62,15 @@ message CheckUploaderReq {
 message TogglePlaylistMusicReq {
     int64 playlist_id = 1;
     int64 music_id = 2;
+}
+
+message MusicEntry {
+    int64 id = 1;
+    string title = 2;
+    optional string thumbnail_id = 3;
+    optional int64 duration_seconds = 4;
+    int64 play_count = 5;
+    int64 like_count = 6;
+    bool is_liked = 7;
+    string upload_status = 8;
 }

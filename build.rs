@@ -1,17 +1,8 @@
-use std::{env, path::PathBuf};
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    tonic_prost_build::configure()
-        .file_descriptor_set_path(out_dir.join("service_reflection.bin"))
-        .compile_protos(
-            &[
-                "proto/music.proto",
-                "proto/categories.proto",
-                "proto/likes.proto",
-                "proto/audio_processing.proto",
-            ],
-            &["proto"],
-        )?;
+    tonic_prost_build::compile_protos("proto/music.proto")?;
+    tonic_prost_build::compile_protos("proto/categories.proto")?;
+    tonic_prost_build::compile_protos("proto/likes.proto")?;
+    tonic_prost_build::compile_protos("proto/audio_processing.proto")?;
+    tonic_prost_build::compile_protos("proto/playlists.proto")?;
     Ok(())
 }
