@@ -366,7 +366,7 @@ impl Music for MusicService {
 
         let music = self
             .catalog_db
-            .get_music_by_ids(&req.music_ids)
+            .get_music_by_ids(&req.music_ids, None)
             .await
             .map_err(|_| Status::internal("failed to get music"))?
             .into_iter()

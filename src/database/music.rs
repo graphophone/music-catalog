@@ -11,7 +11,7 @@ pub trait MusicDb {
         &self,
         music_id: i64,
         user_id: Option<i64>,
-    ) -> Result<FullMusic, sqlx::Error>;
+    ) -> Result<FullMusicEntry, sqlx::Error>;
     async fn save_music(&self, music: &UploadMusic) -> Result<i64, sqlx::Error>;
     async fn update_music(&self, music_id: i64, data: &UpdateMusic) -> Result<(), sqlx::Error>;
     async fn update_thumbnail(
@@ -37,19 +37,39 @@ pub trait MusicDb {
         user_id: i64,
         page_number: i32,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<UserMusic>, i64), sqlx::Error>;
-    async fn get_music_by_ids(&self, ids: &[i64]) -> sqlx::Result<Vec<ShortMusicEntry>>;
+    ) -> Result<(Vec<MusicEntry>, i64), sqlx::Error>;
+    async fn get_music_by_ids(
+        &self,
+        ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<MusicEntry>>;
 }
 
 impl MusicDb for CatalogDb {
-    async fn get_music_by_ids(&self, ids: &[i64]) -> sqlx::Result<Vec<ShortMusicEntry>> {
+    async fn get_music_by_ids(
+        &self,
+        ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<MusicEntry>> {
         let res = sqlx::query_as!(
-            ShortMusicEntry,
-            r"
-            SELECT id, title
-            FROM music
-            WHERE id IN (SELECT * FROM UNNEST($1::bigint[]));",
-            ids
+            MusicEntry,
+            r#"
+            SELECT
+                M.id,
+                M.title,
+                M.thumbnail_id,
+                M.duration_seconds,
+                M.play_count,
+                COUNT(ML.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(ML.user_id = $2), FALSE) AS "is_liked!",
+                M.upload_status
+            FROM music M
+            LEFT JOIN music_likes ML
+            ON M.id = ML.music_id
+            WHERE M.id IN (SELECT * FROM UNNEST($1::bigint[]))
+            GROUP BY M.id;"#,
+            ids,
+            requester_id,
         )
         .fetch_all(&self.pool)
         .await?;
@@ -62,27 +82,27 @@ impl MusicDb for CatalogDb {
         user_id: i64,
         page_number: i32,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<UserMusic>, i64), sqlx::Error> {
+    ) -> Result<(Vec<MusicEntry>, i64), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let entries = sqlx::query_as!(
-            UserMusic,
+            MusicEntry,
             r#"
             SELECT
-                T.id,
-                T.title,
-                T.thumbnail_id,
-                T.duration_seconds,
-                T.play_count,
+                M.id,
+                M.title,
+                M.thumbnail_id,
+                M.duration_seconds,
+                M.play_count,
                 COUNT(ML.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(ML.user_id = $3), FALSE) AS "is_liked!",
-                T.upload_status
-            FROM music T
+                M.upload_status
+            FROM music M
             LEFT JOIN music_likes ML
-                ON T.id = ML.music_id
-            WHERE T.uploader_id = $1
-            GROUP BY T.id
-            ORDER BY T.created_at DESC
+                ON M.id = ML.music_id
+            WHERE M.uploader_id = $1
+            GROUP BY M.id
+            ORDER BY M.created_at DESC
             LIMIT 10 OFFSET $2;"#,
             user_id,
             (page_number as i64 - 1) * 10,
@@ -111,28 +131,28 @@ impl MusicDb for CatalogDb {
         &self,
         music_id: i64,
         user_id: Option<i64>,
-    ) -> Result<FullMusic, sqlx::Error> {
+    ) -> Result<FullMusicEntry, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let music = sqlx::query!(
             r#"
             SELECT
-                T.id,
-                T.title,
-                T.description,
-                T.thumbnail_id,
-                T.duration_seconds,
-                T.play_count,
+                M.id,
+                M.title,
+                M.description,
+                M.thumbnail_id,
+                M.duration_seconds,
+                M.play_count,
                 COUNT(ML.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(ML.user_id = $2), FALSE) AS "is_liked!",
-                T.upload_status,
-                T.uploader_id,
-                T.created_at
-            FROM music T
+                M.upload_status,
+                M.uploader_id,
+                M.created_at
+            FROM music M
             LEFT JOIN music_likes ML
-                ON T.id = ML.music_id
-            WHERE T.id = $1
-            GROUP BY T.id;"#,
+                ON M.id = ML.music_id
+            WHERE M.id = $1
+            GROUP BY M.id;"#,
             music_id,
             user_id,
         )
@@ -144,7 +164,7 @@ impl MusicDb for CatalogDb {
 
         tx.commit().await?;
 
-        let res = FullMusic {
+        let res = FullMusicEntry {
             id: music.id,
             title: music.title,
             description: music.description,
@@ -348,7 +368,7 @@ impl MusicDb for CatalogDb {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct FullMusic {
+pub struct FullMusicEntry {
     pub id: i64,
     pub title: String,
     pub description: Option<String>,
@@ -363,12 +383,7 @@ pub struct FullMusic {
     pub created_at: time::OffsetDateTime,
 }
 
-pub struct ShortMusicEntry {
-    pub id: i64,
-    pub title: String,
-}
-
-pub struct UserMusic {
+pub struct MusicEntry {
     pub id: i64,
     pub title: String,
     pub thumbnail_id: Option<String>,
@@ -442,7 +457,7 @@ mod tests {
 
         assert_eq!(
             full_data,
-            FullMusic {
+            FullMusicEntry {
                 id: id1,
                 title: music_data1.title,
                 thumbnail_id: None,
@@ -487,7 +502,7 @@ mod tests {
 
         assert_eq!(
             full_data,
-            FullMusic {
+            FullMusicEntry {
                 id: id1,
                 title: update_music1.title,
                 thumbnail_id: Some(thumbnail_id),
@@ -545,7 +560,7 @@ mod tests {
 
         assert_eq!(
             full_data,
-            FullMusic {
+            FullMusicEntry {
                 id: id1,
                 title: music_data1.title,
                 thumbnail_id: None,

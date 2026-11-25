@@ -15,14 +15,14 @@ impl LikesDb for CatalogDb {
     async fn like_music(&self, user_id: i64, music_id: i64) -> Result<(), sqlx::Error> {
         sqlx::query!(
             r"
-            WITH deleted AS (
+            WITH cte AS (
                 DELETE FROM music_likes
                 WHERE user_id = $1 AND music_id = $2
                 RETURNING 1
             )
             INSERT INTO music_likes (user_id, music_id)
-            SELECT $1::bigint, $2::bigint
-            WHERE NOT EXISTS (SELECT 1 FROM deleted)
+            SELECT $1, $2
+            WHERE NOT EXISTS (SELECT 1 FROM cte)
             ON CONFLICT (user_id, music_id) DO NOTHING",
             user_id,
             music_id
@@ -42,13 +42,13 @@ impl LikesDb for CatalogDb {
         let liked_music: Vec<LikedMusic> = sqlx::query_as!(
             LikedMusic,
             r"
-                SELECT T.id, T.title, T.thumbnail_id, T.duration_seconds, T.play_count
-                FROM music_likes TL
-                JOIN music T
-                ON TL.music_id = T.id
-                WHERE TL.user_id = $1
-                ORDER BY TL.created_at DESC
-                LIMIT $2 OFFSET $3;",
+            SELECT T.id, T.title, T.thumbnail_id, T.duration_seconds, T.play_count
+            FROM music_likes TL
+            JOIN music T
+            ON TL.music_id = T.id
+            WHERE TL.user_id = $1
+            ORDER BY TL.created_at DESC
+            LIMIT $2 OFFSET $3;",
             user_id,
             page_size as i64,
             offset as i64
@@ -63,8 +63,7 @@ impl LikesDb for CatalogDb {
             r"
             SELECT COUNT(*)
             FROM music_likes
-            WHERE user_id = $1;
-        ",
+            WHERE user_id = $1;",
             user_id
         )
         .fetch_one(&self.pool)

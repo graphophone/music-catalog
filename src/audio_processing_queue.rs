@@ -1,3 +1,5 @@
+use lapin::options::ConfirmSelectOptions;
+
 use crate::config;
 
 pub struct AudioProcessingQueue {
@@ -14,8 +16,12 @@ impl AudioProcessingQueue {
         .await?;
 
         let queue = lapin::types::ShortString::from(conf.queue.as_ref());
-
         let channel = connection.create_channel().await?;
+
+        channel
+            .confirm_select(ConfirmSelectOptions::default())
+            .await?;
+
         channel
             .queue_declare(
                 queue.clone(),
@@ -37,16 +43,21 @@ impl AudioProcessingQueue {
             "audio_id": audio_id,
         });
 
-        self.channel
+        let res = self
+            .channel
             .basic_publish(
                 "".into(),
                 self.queue.clone(),
                 lapin::options::BasicPublishOptions::default(),
                 req.to_string().as_bytes(),
-                lapin::BasicProperties::default(),
+                lapin::BasicProperties::default().with_delivery_mode(2),
             )
             .await?
             .await?;
+
+        if res.is_nack() {
+            anyhow::bail!("failed to publish message");
+        }
 
         Ok(())
     }

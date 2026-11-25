@@ -47,3 +47,28 @@ CREATE TABLE IF NOT EXISTS music_likes (
 
 CREATE INDEX idx_music_likes
 ON music_likes (music_id, created_at);
+
+CREATE TABLE IF NOT EXISTS playlists (
+    id BIGSERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    uploader_id BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS playlist_likes (
+    playlist_id BIGINT REFERENCES playlists (id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    UNIQUE (playlist_id, user_id)
+);
+
+CREATE INDEX idx_playlist_likes
+ON playlist_likes (user_id, playlist_id, created_at);
+
+CREATE TABLE IF NOT EXISTS playlist_music (
+    id BIGINT PRIMARY KEY,
+    playlist_id BIGINT REFERENCES playlists (id) ON DELETE CASCADE,
+    music_id BIGINT REFERENCES music (id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    UNIQUE (playlist_id, music_id)
+);
