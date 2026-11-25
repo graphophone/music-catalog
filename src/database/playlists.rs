@@ -139,7 +139,8 @@ impl PlaylistsDb for CatalogDb {
                 M.play_count,
                 COUNT(ML.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(ML.user_id = $3), FALSE) AS "is_liked!",
-                M.upload_status
+                M.upload_status,
+                M.uploader_id
             FROM playlist_music PM
             LEFT JOIN music M
             ON PM.music_id = M.id

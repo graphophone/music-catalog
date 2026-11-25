@@ -138,6 +138,7 @@ impl Playlists for PlaylistsService {
                     like_count: v.like_count,
                     is_liked: v.is_liked,
                     upload_status: v.upload_status,
+                    uploader_id: v.uploader_id,
                 })
                 .collect(),
         }))

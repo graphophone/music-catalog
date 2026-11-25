@@ -62,7 +62,8 @@ impl MusicDb for CatalogDb {
                 M.play_count,
                 COUNT(ML.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(ML.user_id = $2), FALSE) AS "is_liked!",
-                M.upload_status
+                M.upload_status,
+                M.uploader_id
             FROM music M
             LEFT JOIN music_likes ML
             ON M.id = ML.music_id
@@ -96,7 +97,8 @@ impl MusicDb for CatalogDb {
                 M.play_count,
                 COUNT(ML.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(ML.user_id = $3), FALSE) AS "is_liked!",
-                M.upload_status
+                M.upload_status,
+                M.uploader_id
             FROM music M
             LEFT JOIN music_likes ML
                 ON M.id = ML.music_id
@@ -392,6 +394,7 @@ pub struct MusicEntry {
     pub like_count: i64,
     pub is_liked: bool,
     pub upload_status: String,
+    pub uploader_id: i64,
 }
 
 pub struct MusicAssets {
