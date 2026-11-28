@@ -5,15 +5,9 @@ use crate::audio_processing_queue::AudioProcessingQueue;
 use crate::database;
 use crate::database::CatalogDb;
 use crate::database::music::MusicDb;
-use music::music_server::Music;
-use music::*;
+use crate::proto::music_server::Music;
+use crate::proto::*;
 use tonic::{Request, Response, Status};
-
-pub use music::music_server::MusicServer;
-
-pub mod music {
-    tonic::include_proto!("music");
-}
 
 const ALLOWED_AUDIO_TYPES: [&'static str; 3] = ["audio/mpeg", "audio/wav", "audio/flac"];
 
@@ -47,64 +41,41 @@ impl MusicService {
 impl Music for MusicService {
     async fn get_full_music(
         &self,
-        req: Request<FullMusicReq>,
-    ) -> Result<Response<FullMusic>, Status> {
+        req: Request<GetFullMusicReq>,
+    ) -> Result<Response<FullMusicData>, Status> {
         let req = req.into_inner();
 
-        let query_res = self
+        let music = match self
             .catalog_db
-            .get_full_music(req.music_id, req.user_id)
-            .await;
-
-        let music = match query_res {
+            .get_full_music(req.music_id, req.requester_id)
+            .await
+        {
             Ok(v) => v,
             Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
-        let res = FullMusic {
-            id: music.id,
-            title: music.title,
-            description: music.description,
-            thumbnail_id: music
-                .thumbnail_id
-                .map(|v| self.thumbnail_storage.prepare_asset_id(&v)),
-            duration_seconds: music.duration_seconds,
-            play_count: music.play_count,
-            like_count: music.like_count,
-            uploader_id: music.uploader_id,
-            categories: music
-                .categories
-                .into_iter()
-                .map(|c| Category {
-                    id: c.id,
-                    name: c.name,
-                })
-                .collect(),
-            upload_status: music.upload_status,
-            created_at: music.created_at.unix_timestamp(),
-            is_liked: music.is_liked,
-        };
-
-        Ok(Response::new(res))
+        Ok(Response::new(FullMusicData::from_db(
+            music,
+            &self.thumbnail_storage,
+        )))
     }
 
-    async fn upload_music(
+    async fn create_music(
         &self,
-        req: Request<UploadMusicReq>,
+        req: Request<CreateMusicReq>,
     ) -> Result<Response<MusicId>, Status> {
         let req = req.into_inner();
 
-        let music_data = database::music::UploadMusic {
+        let data = database::music::CreateMusicData {
             title: req.title,
             description: req.description,
             uploader_id: req.uploader_id,
             categories_ids: req.categories_ids,
         };
-        let query_res = self.catalog_db.save_music(&music_data).await;
 
-        match query_res {
-            Ok(id) => Ok(Response::new(MusicId { id })),
+        match self.catalog_db.create_music(&data).await {
+            Ok(music_id) => Ok(Response::new(MusicId { music_id })),
             Err(e) => Err(Status::from_error(Box::new(e))),
         }
     }
@@ -112,17 +83,13 @@ impl Music for MusicService {
     async fn update_music(&self, req: Request<UpdateMusicReq>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let music_data = database::music::UpdateMusic {
+        let data = database::music::UpdateMusicData {
             title: req.title,
             description: req.description,
             categories_ids: req.categories_ids,
         };
-        let query_res = self
-            .catalog_db
-            .update_music(req.music_id, &music_data)
-            .await;
 
-        match query_res {
+        match self.catalog_db.update_music(req.music_id, &data).await {
             Ok(_) => Ok(Response::new(Empty {})),
             Err(sqlx::Error::RowNotFound) => Err(Status::not_found("music not found")),
             Err(e) => Err(Status::from_error(Box::new(e))),
@@ -132,7 +99,7 @@ impl Music for MusicService {
     async fn upload_thumbnail(
         &self,
         req: Request<UploadAssetReq>,
-    ) -> Result<Response<UploadAssetRes>, Status> {
+    ) -> Result<Response<UploadAssetData>, Status> {
         let req = req.into_inner();
 
         let (upload_url, id) = self
@@ -141,7 +108,7 @@ impl Music for MusicService {
             .await
             .map_err(|_| Status::internal("failed to upload thumbnail"))?;
 
-        Ok(Response::new(UploadAssetRes {
+        Ok(Response::new(UploadAssetData {
             upload_url,
             asset_id: id,
         }))
@@ -193,12 +160,10 @@ impl Music for MusicService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn remove_music(&self, req: Request<RemoveMusicReq>) -> Result<Response<Empty>, Status> {
+    async fn delete_music(&self, req: Request<MusicId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let res = self.catalog_db.remove_music(req.music_id).await;
-
-        let assets = match res {
+        let assets = match self.catalog_db.delete_music(req.music_id).await {
             Ok(v) => v,
             Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
@@ -235,26 +200,24 @@ impl Music for MusicService {
     async fn request_music_play(
         &self,
         req: Request<MusicId>,
-    ) -> Result<Response<MusicPlayResponse>, Status> {
+    ) -> Result<Response<MusicPlayData>, Status> {
         let req = req.into_inner();
 
-        let query_res = self.catalog_db.register_play(req.id).await;
-
-        let hls_id = match query_res {
+        let hls_id = match self.catalog_db.register_play(req.music_id).await {
             Ok(v) => v,
             Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
-        Ok(Response::new(MusicPlayResponse {
-            hls_master_url: self.hls_storage.prepare_asset_id(&hls_id),
+        Ok(Response::new(MusicPlayData {
+            hls_master_url: self.hls_storage.prepare_asset_url(&hls_id),
         }))
     }
 
     async fn upload_music_audio(
         &self,
         req: Request<UploadAssetReq>,
-    ) -> Result<Response<UploadAssetRes>, Status> {
+    ) -> Result<Response<UploadAssetData>, Status> {
         let req = req.into_inner();
 
         if !ALLOWED_AUDIO_TYPES.contains(&req.mime_type.as_ref()) {
@@ -267,7 +230,7 @@ impl Music for MusicService {
             .await
             .map_err(|_| Status::internal("failed to upload thumbnail"))?;
 
-        Ok(Response::new(UploadAssetRes {
+        Ok(Response::new(UploadAssetData {
             upload_url,
             asset_id: id,
         }))
@@ -280,7 +243,7 @@ impl Music for MusicService {
         let req = req.into_inner();
 
         self.catalog_db
-            .set_raw_audio(req.music_id, &req.asset_id)
+            .update_raw_audio(req.music_id, &req.asset_id)
             .await
             .map_err(|_| Status::internal("failed to set raw audio"))?;
 
@@ -306,17 +269,13 @@ impl Music for MusicService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn check_uploader(
+    async fn check_owner(
         &self,
-        req: Request<CheckUploaderReq>,
+        req: Request<CheckMusicOwnerReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        match self
-            .catalog_db
-            .check_uploader(req.music_id, req.uploader_id)
-            .await
-        {
+        match self.catalog_db.check_owner(req.music_id, req.user_id).await {
             Ok(_) => Ok(Response::new(Empty {})),
             Err(_) => Err(Status::unauthenticated("not authenticated")),
         }
@@ -324,60 +283,43 @@ impl Music for MusicService {
 
     async fn get_user_music(
         &self,
-        req: Request<UserMusicReq>,
-    ) -> Result<Response<UserMusicPage>, Status> {
+        req: Request<GetUserMusicReq>,
+    ) -> Result<Response<BasicMusicPage>, Status> {
         let req = req.into_inner();
 
-        let res = self
+        let (music, total_pages) = match self
             .catalog_db
             .get_user_music(req.user_id, req.page_number, req.requester_id)
-            .await;
-
-        let (music_entries, total_pages) = match res {
-            Ok((entries, count)) => (entries, count),
+            .await
+        {
+            Ok(v) => v,
             Err(_) => return Err(Status::internal("failed to get user music")),
         };
 
-        Ok(Response::new(UserMusicPage {
-            music_entries: music_entries
+        Ok(Response::new(BasicMusicPage {
+            music: music
                 .into_iter()
-                .map(|m| UserMusic {
-                    id: m.id,
-                    title: m.title,
-                    thumbnail_id: m
-                        .thumbnail_id
-                        .map(|v| self.thumbnail_storage.prepare_asset_id(&v)),
-                    duration_seconds: m.duration_seconds,
-                    play_count: m.play_count,
-                    like_count: m.like_count,
-                    is_liked: m.is_liked,
-                    upload_status: m.upload_status,
-                })
-                .collect::<Vec<UserMusic>>(),
+                .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
+                .collect(),
             total_pages,
         }))
     }
 
-    async fn get_music_by_ids(
+    async fn get_basic_music(
         &self,
-        req: Request<MusicIds>,
-    ) -> Result<Response<ShortMusicPage>, Status> {
+        req: Request<GetBasicMusicReq>,
+    ) -> Result<Response<BasicMusicListData>, Status> {
         let req = req.into_inner();
 
         let music = self
             .catalog_db
-            .get_music_by_ids(&req.music_ids, None)
+            .get_basic_music(&req.music_ids, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get music"))?
             .into_iter()
-            .map(|v| ShortMusicEntry {
-                id: v.id,
-                title: v.title,
-            })
+            .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
             .collect();
 
-        Ok(Response::new(ShortMusicPage {
-            music_entries: music,
-        }))
+        Ok(Response::new(BasicMusicListData { music }))
     }
 }

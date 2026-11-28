@@ -7,15 +7,14 @@ use crate::{
     asset_storage::AssetStorage,
     audio_processing_queue::AudioProcessingQueue,
     database::CatalogDb,
+    proto::{
+        audio_processing_server::AudioProcessingServer, categories_server::CategoriesServer,
+        likes_server::LikesServer, music_server::MusicServer, playlists_server::PlaylistsServer,
+    },
     services::{
-        audio_processing_service::{
-            AudioProcessingService,
-            audio_processing::audio_processing_server::AudioProcessingServer,
-        },
-        categories_service::{CategoriesServer, CategoriesService},
-        likes_service::{LikesService, likes::likes_server::LikesServer},
-        music_service::{MusicServer, MusicService},
-        playlists_service::{PlaylistsService, playlists::playlists_server::PlaylistsServer},
+        audio_processing_service::AudioProcessingService, categories_service::CategoriesService,
+        likes_service::LikesService, music_service::MusicService,
+        playlists_service::PlaylistsService,
     },
 };
 
@@ -23,6 +22,7 @@ mod asset_storage;
 pub mod audio_processing_queue;
 pub mod config;
 mod database;
+mod proto;
 pub mod services;
 
 pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
@@ -53,7 +53,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     )
     .await?;
     let categories_service = CategoriesService::new(Arc::clone(&catalog_db));
-    let likes_service = LikesService::new(Arc::clone(&catalog_db));
+    let likes_service = LikesService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
     let playlists_service =
         PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
     let audio_processing_service =

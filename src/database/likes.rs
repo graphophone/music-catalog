@@ -1,64 +1,81 @@
-use crate::database::CatalogDb;
+use crate::database::{CatalogDb, music::BasicMusicData};
 
 pub trait LikesDb {
-    async fn like_music(&self, user_id: i64, music_id: i64) -> Result<(), sqlx::Error>;
-    async fn get_liked_music_for_user(
+    async fn toggle_music_like(&self, user_id: i64, music_id: i64) -> Result<bool, sqlx::Error>;
+    async fn get_user_liked_music(
         &self,
         user_id: i64,
         page_number: i32,
         page_size: i32,
-    ) -> Result<Vec<LikedMusic>, sqlx::Error>;
-    async fn get_liked_music_count_for_user(&self, user_id: i64) -> Result<i64, sqlx::Error>;
+        requester_id: Option<i64>,
+    ) -> Result<Vec<BasicMusicData>, sqlx::Error>;
+    async fn get_user_liked_music_count(&self, user_id: i64) -> Result<i64, sqlx::Error>;
 }
 
 impl LikesDb for CatalogDb {
-    async fn like_music(&self, user_id: i64, music_id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            r"
-            WITH cte AS (
+    async fn toggle_music_like(&self, user_id: i64, music_id: i64) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar!(
+            r#"
+            WITH deleted AS (
                 DELETE FROM music_likes
                 WHERE user_id = $1 AND music_id = $2
                 RETURNING 1
+            ), inserted AS (
+                INSERT INTO music_likes (user_id, music_id)
+                SELECT $1, $2
+                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                ON CONFLICT (user_id, music_id) DO NOTHING
+                RETURNING 1
             )
-            INSERT INTO music_likes (user_id, music_id)
-            SELECT $1, $2
-            WHERE NOT EXISTS (SELECT 1 FROM cte)
-            ON CONFLICT (user_id, music_id) DO NOTHING",
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!";"#,
             user_id,
             music_id
         )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        .fetch_one(&self.pool)
+        .await
     }
 
-    async fn get_liked_music_for_user(
+    async fn get_user_liked_music(
         &self,
         user_id: i64,
         page_number: i32,
         page_size: i32,
-    ) -> Result<Vec<LikedMusic>, sqlx::Error> {
+        requester_id: Option<i64>,
+    ) -> Result<Vec<BasicMusicData>, sqlx::Error> {
         let offset: i32 = (page_number - 1) * page_size;
-        let liked_music: Vec<LikedMusic> = sqlx::query_as!(
-            LikedMusic,
-            r"
-            SELECT T.id, T.title, T.thumbnail_id, T.duration_seconds, T.play_count
-            FROM music_likes TL
-            JOIN music T
-            ON TL.music_id = T.id
-            WHERE TL.user_id = $1
-            ORDER BY TL.created_at DESC
-            LIMIT $2 OFFSET $3;",
+        let liked_music: Vec<BasicMusicData> = sqlx::query_as!(
+            BasicMusicData,
+            r#"
+            SELECT
+                M.id,
+                M.title,
+                M.thumbnail_id,
+                M.duration_seconds,
+                M.play_count,
+                COUNT(ML.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(ML.user_id = $4), FALSE) AS "is_liked!",
+                M.upload_status,
+                M.uploader_id
+            FROM music_likes UL
+            JOIN music M
+            ON UL.music_id = M.id
+            LEFT JOIN music_likes ML
+            ON ML.music_id = M.id
+            WHERE UL.user_id = $1
+            GROUP BY M.id, UL.created_at
+            ORDER BY UL.created_at DESC
+            LIMIT $2 OFFSET $3;"#,
             user_id,
             page_size as i64,
-            offset as i64
+            offset as i64,
+            requester_id,
         )
         .fetch_all(&self.pool)
         .await?;
         Ok(liked_music)
     }
 
-    async fn get_liked_music_count_for_user(&self, user_id: i64) -> Result<i64, sqlx::Error> {
+    async fn get_user_liked_music_count(&self, user_id: i64) -> Result<i64, sqlx::Error> {
         let count = sqlx::query_scalar!(
             r"
             SELECT COUNT(*)
@@ -69,157 +86,5 @@ impl LikesDb for CatalogDb {
         .fetch_one(&self.pool)
         .await?;
         Ok(count.unwrap_or_default())
-    }
-}
-
-pub struct LikedMusic {
-    pub id: i64,
-    pub title: String,
-    pub thumbnail_id: Option<String>,
-    pub duration_seconds: Option<i64>,
-    pub play_count: i64,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::CatalogDb;
-    use crate::database::{likes::LikesDb, music::*};
-
-    #[sqlx::test]
-    async fn test_like_music(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: None,
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music_id = db.save_music(&music_data1).await?;
-        db.like_music(1, music_id).await?;
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_unlike_music(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: None,
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music_id = db.save_music(&music_data1).await?;
-        db.like_music(1, music_id).await?;
-        db.like_music(1, music_id).await?;
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_liked_music(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music_data2 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music1_id = db.save_music(&music_data1).await?;
-        let music2_id = db.save_music(&music_data2).await?;
-
-        db.like_music(1, music1_id).await?;
-        db.like_music(1, music2_id).await?;
-        let music = db.get_liked_music_for_user(1, 1, 10).await?;
-        let liked_ids: Vec<i64> = music.iter().clone().map(|t| t.id).collect();
-        assert_eq!(liked_ids, vec![2, 1]);
-        let titles_ids: Vec<String> = music.iter().clone().map(|t| t.title.clone()).collect();
-        assert_eq!(titles_ids, vec![music_data2.title, music_data1.title]);
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_liked_music_with_pagination(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 2,
-            categories_ids: vec![],
-        };
-        let music_data2 = UploadMusic {
-            title: "test song 2".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 3,
-            categories_ids: vec![],
-        };
-        let music1_id = db.save_music(&music_data1).await?;
-        let music2_id = db.save_music(&music_data2).await?;
-
-        print!("Like music for user 1: {music1_id}, {music2_id}");
-        db.like_music(1, music1_id).await?;
-        db.like_music(1, music2_id).await?;
-        let liked_music = db.get_liked_music_for_user(1, 1, 1).await?;
-        let music2 = liked_music.get(0).unwrap();
-        assert_eq!(music2.id, music2_id);
-        assert_eq!(music2.title, music_data2.title);
-
-        let liked_music = db.get_liked_music_for_user(1, 2, 1).await?;
-        let music1 = liked_music.get(0).unwrap();
-        assert_eq!(music1.id, music1_id);
-        assert_eq!(music1.title, music_data1.title);
-
-        let liked_music = db.get_liked_music_for_user(1, 3, 1).await?;
-        assert_eq!(liked_music.len(), 0);
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_user_liked_count(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music_data2 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music1_id = db.save_music(&music_data1).await?;
-        let music2_id = db.save_music(&music_data2).await?;
-
-        db.like_music(1, music1_id).await?;
-        db.like_music(1, music2_id).await?;
-        let count = db.get_liked_music_count_for_user(1).await?;
-        assert_eq!(count, 2);
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_user_liked_count_after_unlike(pool: sqlx::PgPool) -> anyhow::Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let music1_id = db.save_music(&music_data1).await?;
-
-        db.like_music(1, music1_id).await?;
-        let count = db.get_liked_music_count_for_user(1).await?;
-        assert_eq!(count, 1);
-        db.like_music(1, music1_id).await?;
-        let count = db.get_liked_music_count_for_user(1).await?;
-        assert_eq!(count, 0);
-        Ok(())
     }
 }

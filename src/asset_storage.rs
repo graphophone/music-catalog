@@ -52,7 +52,7 @@ impl AssetStorage {
         })
     }
 
-    pub fn prepare_asset_id(&self, id: &str) -> String {
+    pub fn prepare_asset_url(&self, id: &str) -> String {
         format!("{}/{id}", self.bucket.clone())
     }
 

@@ -1,34 +1,31 @@
 syntax = "proto3";
 
-package likes;
+package catalog;
+
+import "catalog_types.proto";
 
 service Likes {
-    rpc like_music(LikeMusicReq) returns (Empty);
-    rpc get_user_liked(GetUserLikedReq) returns (LikedPage);
+    rpc ToggleMusicLike(ToggleMusicLikeReq) returns (MusicLikeData);
+    rpc GetUserLikedMusic(GetUserLikedMusicReq) returns (LikedMusicPage);
 }
 
-message Empty {}
-
-message LikeMusicReq {
+message ToggleMusicLikeReq {
     int64 user_id = 1;
     int64 music_id = 2;
 }
 
-message GetUserLikedReq {
+message MusicLikeData {
+    bool is_liked = 1;
+}
+
+message GetUserLikedMusicReq {
     int64 user_id = 1;
     int32 page_number = 2;
     int32 page_size = 3;
+    optional int64 requester_id = 4;
 }
 
-message LikedPage {
-    repeated LikedMusic liked_music = 1;
+message LikedMusicPage {
+    repeated BasicMusicData music = 1;
     int64 total_count = 2;
-}
-
-message LikedMusic {
-    int64 id = 1;
-    string title = 2;
-    optional string thumbnail_id = 3;
-    optional int64 duration_seconds = 4;
-    int64 play_count = 5;
 }

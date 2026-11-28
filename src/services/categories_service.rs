@@ -2,17 +2,12 @@ use std::sync::Arc;
 
 use crate::{
     database::{CatalogDb, categories::CategoriesDb},
-    services::categories_service::categories::{
+    proto::{
         CategoriesPage, CategoryData, CreateCategoryReq, GetCategoriesReq,
+        categories_server::Categories,
     },
 };
-use categories::categories_server::Categories;
-pub use categories::categories_server::CategoriesServer;
 use tonic::{Request, Response, Status, async_trait};
-
-pub mod categories {
-    tonic::include_proto!("categories");
-}
 
 pub struct CategoriesService {
     catalog_db: Arc<CatalogDb>,
@@ -31,15 +26,10 @@ impl Categories for CategoriesService {
         req: Request<CreateCategoryReq>,
     ) -> Result<Response<CategoryData>, Status> {
         let req = req.into_inner();
-        let res = self.catalog_db.create_category(req.name).await;
-        let category = match res {
-            Ok(v) => v,
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        };
-        Ok(Response::new(CategoryData {
-            id: category.id,
-            name: category.name,
-        }))
+        match self.catalog_db.create_category(req.name).await {
+            Ok(v) => Ok(Response::new(CategoryData::from(v))),
+            Err(e) => Err(Status::from_error(Box::new(e))),
+        }
     }
 
     async fn get_categories(
@@ -58,13 +48,7 @@ impl Categories for CategoriesService {
             Ok(v) => v,
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
-        let categories = categories
-            .into_iter()
-            .map(|c| CategoryData {
-                id: c.id,
-                name: c.name,
-            })
-            .collect();
+        let categories = categories.into_iter().map(CategoryData::from).collect();
 
         Ok(Response::new(CategoriesPage {
             categories,

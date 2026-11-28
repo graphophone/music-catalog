@@ -1,8 +1,14 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tonic_prost_build::compile_protos("proto/music.proto")?;
-    tonic_prost_build::compile_protos("proto/categories.proto")?;
-    tonic_prost_build::compile_protos("proto/likes.proto")?;
-    tonic_prost_build::compile_protos("proto/audio_processing.proto")?;
-    tonic_prost_build::compile_protos("proto/playlists.proto")?;
+    tonic_prost_build::configure().compile_protos(
+        &[
+            "proto/catalog_types.proto",
+            "proto/music.proto",
+            "proto/categories.proto",
+            "proto/likes.proto",
+            "proto/audio_processing.proto",
+            "proto/playlists.proto",
+        ],
+        &["proto"],
+    )?;
     Ok(())
 }

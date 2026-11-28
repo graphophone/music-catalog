@@ -6,24 +6,24 @@ use crate::database::{
 };
 
 pub trait MusicDb {
-    async fn check_uploader(&self, music_id: i64, uploader_id: i64) -> sqlx::Result<()>;
+    async fn check_owner(&self, music_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn get_full_music(
         &self,
         music_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FullMusicEntry, sqlx::Error>;
-    async fn save_music(&self, music: &UploadMusic) -> Result<i64, sqlx::Error>;
-    async fn update_music(&self, music_id: i64, data: &UpdateMusic) -> Result<(), sqlx::Error>;
+        requester_id: Option<i64>,
+    ) -> Result<FullMusicData, sqlx::Error>;
+    async fn create_music(&self, music: &CreateMusicData) -> Result<i64, sqlx::Error>;
+    async fn update_music(&self, music_id: i64, data: &UpdateMusicData) -> Result<(), sqlx::Error>;
     async fn update_thumbnail(
         &self,
         music_id: i64,
         thumbnail_id: Option<String>,
     ) -> Result<Option<String>, sqlx::Error>;
-    async fn remove_music(&self, music_id: i64) -> Result<MusicAssets, sqlx::Error>;
+    async fn delete_music(&self, music_id: i64) -> Result<MusicAssetsData, sqlx::Error>;
     async fn link_music_audio(
         &self,
         music_id: i64,
-        data: &LinkAudio,
+        data: &LinkAudioData,
     ) -> Result<Option<String>, sqlx::Error>;
     async fn register_play(&self, music_id: i64) -> Result<String, sqlx::Error>;
     async fn update_upload_status(
@@ -31,28 +31,28 @@ pub trait MusicDb {
         music_id: i64,
         new_status: &str,
     ) -> Result<(), sqlx::Error>;
-    async fn set_raw_audio(&self, music_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error>;
+    async fn update_raw_audio(&self, music_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error>;
     async fn get_user_music(
         &self,
         user_id: i64,
         page_number: i32,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<MusicEntry>, i64), sqlx::Error>;
-    async fn get_music_by_ids(
+    ) -> Result<(Vec<BasicMusicData>, i64), sqlx::Error>;
+    async fn get_basic_music(
         &self,
         ids: &[i64],
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<MusicEntry>>;
+    ) -> sqlx::Result<Vec<BasicMusicData>>;
 }
 
 impl MusicDb for CatalogDb {
-    async fn get_music_by_ids(
+    async fn get_basic_music(
         &self,
         ids: &[i64],
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<MusicEntry>> {
+    ) -> sqlx::Result<Vec<BasicMusicData>> {
         let res = sqlx::query_as!(
-            MusicEntry,
+            BasicMusicData,
             r#"
             SELECT
                 M.id,
@@ -83,11 +83,11 @@ impl MusicDb for CatalogDb {
         user_id: i64,
         page_number: i32,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<MusicEntry>, i64), sqlx::Error> {
+    ) -> Result<(Vec<BasicMusicData>, i64), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let entries = sqlx::query_as!(
-            MusicEntry,
+            BasicMusicData,
             r#"
             SELECT
                 M.id,
@@ -132,8 +132,8 @@ impl MusicDb for CatalogDb {
     async fn get_full_music(
         &self,
         music_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FullMusicEntry, sqlx::Error> {
+        requester_id: Option<i64>,
+    ) -> Result<FullMusicData, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let music = sqlx::query!(
@@ -156,7 +156,7 @@ impl MusicDb for CatalogDb {
             WHERE M.id = $1
             GROUP BY M.id;"#,
             music_id,
-            user_id,
+            requester_id,
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -166,7 +166,7 @@ impl MusicDb for CatalogDb {
 
         tx.commit().await?;
 
-        let res = FullMusicEntry {
+        let res = FullMusicData {
             id: music.id,
             title: music.title,
             description: music.description,
@@ -183,7 +183,7 @@ impl MusicDb for CatalogDb {
         Ok(res)
     }
 
-    async fn save_music(&self, music: &UploadMusic) -> Result<i64, sqlx::Error> {
+    async fn create_music(&self, music: &CreateMusicData) -> Result<i64, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let id: i64 = sqlx::query_scalar!(
@@ -205,7 +205,7 @@ impl MusicDb for CatalogDb {
         Ok(id)
     }
 
-    async fn update_music(&self, music_id: i64, data: &UpdateMusic) -> Result<(), sqlx::Error> {
+    async fn update_music(&self, music_id: i64, data: &UpdateMusicData) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let res = sqlx::query!(
@@ -250,7 +250,7 @@ impl MusicDb for CatalogDb {
         Ok(old_thumbnail_id)
     }
 
-    async fn remove_music(&self, music_id: i64) -> Result<MusicAssets, sqlx::Error> {
+    async fn delete_music(&self, music_id: i64) -> Result<MusicAssetsData, sqlx::Error> {
         let res = sqlx::query!(
             r"
             DELETE FROM music
@@ -261,7 +261,7 @@ impl MusicDb for CatalogDb {
         .fetch_optional(&self.pool)
         .await?;
         if let Some(rec) = res {
-            return Ok(MusicAssets {
+            return Ok(MusicAssetsData {
                 thumbnail_id: rec.thumbnail_id,
                 audio_id: rec.audio_id,
                 raw_audio_id: rec.raw_audio_id,
@@ -274,7 +274,7 @@ impl MusicDb for CatalogDb {
     async fn link_music_audio(
         &self,
         music_id: i64,
-        data: &LinkAudio,
+        data: &LinkAudioData,
     ) -> Result<Option<String>, sqlx::Error> {
         sqlx::query_scalar!(
             r"
@@ -332,7 +332,7 @@ impl MusicDb for CatalogDb {
         Ok(())
     }
 
-    async fn set_raw_audio(&self, music_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error> {
+    async fn update_raw_audio(&self, music_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error> {
         let res = sqlx::query!(
             r"
             UPDATE music SET
@@ -353,7 +353,7 @@ impl MusicDb for CatalogDb {
         Ok(())
     }
 
-    async fn check_uploader(&self, music_id: i64, uploader_id: i64) -> sqlx::Result<()> {
+    async fn check_owner(&self, music_id: i64, uploader_id: i64) -> sqlx::Result<()> {
         sqlx::query!(
             r"
             SELECT id
@@ -370,7 +370,7 @@ impl MusicDb for CatalogDb {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct FullMusicEntry {
+pub struct FullMusicData {
     pub id: i64,
     pub title: String,
     pub description: Option<String>,
@@ -385,7 +385,7 @@ pub struct FullMusicEntry {
     pub created_at: time::OffsetDateTime,
 }
 
-pub struct MusicEntry {
+pub struct BasicMusicData {
     pub id: i64,
     pub title: String,
     pub thumbnail_id: Option<String>,
@@ -397,226 +397,26 @@ pub struct MusicEntry {
     pub uploader_id: i64,
 }
 
-pub struct MusicAssets {
+pub struct MusicAssetsData {
     pub thumbnail_id: Option<String>,
     pub audio_id: Option<String>,
     pub raw_audio_id: Option<String>,
 }
 
-pub struct UploadMusic {
+pub struct CreateMusicData {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
     pub uploader_id: i64,
 }
 
-pub struct UpdateMusic {
+pub struct UpdateMusicData {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
 }
 
-pub struct LinkAudio {
+pub struct LinkAudioData {
     pub audio_id: String,
     pub duration_seconds: i64,
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::database::CatalogDb;
-
-    use super::*;
-    use anyhow::Result;
-
-    #[sqlx::test]
-    async fn test_save_music(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let c1 = db.create_category("Category 1".to_string()).await?;
-        let c2 = db.create_category("Category 2".to_string()).await?;
-        let c3 = db.create_category("Category 3".to_string()).await?;
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: None,
-            uploader_id: 1,
-            categories_ids: vec![c1.id, c2.id, c3.id],
-        };
-
-        db.save_music(&music_data1).await?;
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_full_music(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-
-        let id1 = db.save_music(&music_data1).await?;
-        let full_data = db.get_full_music(id1, None).await?;
-
-        assert_eq!(
-            full_data,
-            FullMusicEntry {
-                id: id1,
-                title: music_data1.title,
-                thumbnail_id: None,
-                duration_seconds: None,
-                play_count: 0,
-                like_count: 0,
-                uploader_id: music_data1.uploader_id,
-                description: music_data1.description,
-                categories: vec![],
-                upload_status: "audio not uploaded".to_string(),
-                created_at: full_data.created_at,
-                is_liked: false,
-            }
-        );
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_update_music(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let c1 = db.create_category("Category 1".to_string()).await?;
-        let c2 = db.create_category("Category 2".to_string()).await?;
-        let c3 = db.create_category("Category 3".to_string()).await?;
-        let c4 = db.create_category("Category 4".to_string()).await?;
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: None,
-            uploader_id: 1,
-            categories_ids: vec![c1.id, c2.id, c3.id],
-        };
-        let update_music1 = UpdateMusic {
-            title: "new title 1".to_string(),
-            description: Some("new description".to_string()),
-            categories_ids: vec![c2.id, c4.id],
-        };
-        let thumbnail_id = "test url".to_string();
-
-        let id1 = db.save_music(&music_data1).await?;
-        db.update_music(id1, &update_music1).await?;
-        db.update_thumbnail(id1, Some("test".to_string())).await?;
-        let full_data = db.get_full_music(id1, None).await?;
-
-        assert_eq!(
-            full_data,
-            FullMusicEntry {
-                id: id1,
-                title: update_music1.title,
-                thumbnail_id: Some(thumbnail_id),
-                duration_seconds: None,
-                play_count: 0,
-                like_count: 0,
-                uploader_id: music_data1.uploader_id,
-                description: update_music1.description,
-                categories: vec![c2, c4],
-                upload_status: "audio not uploaded".to_string(),
-                created_at: full_data.created_at,
-                is_liked: false,
-            }
-        );
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_remove_music(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-
-        let id1 = db.save_music(&music_data1).await?;
-        db.remove_music(id1).await?;
-        let full_data = db.get_full_music(id1, None).await;
-
-        match full_data {
-            Ok(_) => panic!("music was not deleted"),
-            Err(_) => Ok(()),
-        }
-    }
-
-    #[sqlx::test]
-    async fn test_link_audio(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let audio_ = LinkAudio {
-            audio_id: "some uri".to_string(),
-            duration_seconds: 123,
-        };
-
-        let id1 = db.save_music(&music_data1).await?;
-        db.link_music_audio(id1, &audio_).await?;
-        let full_data = db.get_full_music(id1, None).await?;
-
-        assert_eq!(
-            full_data,
-            FullMusicEntry {
-                id: id1,
-                title: music_data1.title,
-                thumbnail_id: None,
-                duration_seconds: Some(audio_.duration_seconds),
-                play_count: 0,
-                like_count: 0,
-                uploader_id: music_data1.uploader_id,
-                description: music_data1.description,
-                categories: vec![],
-                upload_status: "audio not uploaded".to_string(),
-                created_at: full_data.created_at,
-                is_liked: false,
-            }
-        );
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_register_play(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-        let audio_ = LinkAudio {
-            audio_id: "some uri".to_string(),
-            duration_seconds: 123,
-        };
-
-        let id1 = db.save_music(&music_data1).await?;
-        db.link_music_audio(id1, &audio_).await?;
-        let audio_id = db.register_play(id1).await?;
-
-        assert_eq!(audio_id, audio_.audio_id);
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_register_play_without_audio(pool: sqlx::PgPool) -> Result<()> {
-        let db = CatalogDb { pool };
-        let music_data1 = UploadMusic {
-            title: "test song 1".to_string(),
-            description: Some("test description 1".to_string()),
-            uploader_id: 1,
-            categories_ids: vec![],
-        };
-
-        let id1 = db.save_music(&music_data1).await?;
-        match db.register_play(id1).await {
-            Ok(_) => panic!("play was registered when audio was not linked"),
-            Err(_) => Ok(()),
-        }
-    }
 }

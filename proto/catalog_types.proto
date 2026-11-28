@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package catalog;
+
+message Empty {}
+
+message MusicId {
+    int64 music_id = 1;
+}
+
+message CategoryData {
+    int64 id = 1;
+    string name = 2;
+}
+
+message BasicMusicData {
+    int64 id = 1;
+    string title = 2;
+    optional string thumbnail_url = 3;
+    optional int64 duration_seconds = 4;
+    int64 play_count = 5;
+    int64 like_count = 6;
+    bool is_liked = 7;
+    string upload_status = 8;
+    int64 uploader_id = 9;
+}
+
+message FullMusicData {
+    int64 id = 1;
+    string title = 2;
+    optional string description = 3;
+    optional string thumbnail_url = 4;
+    optional int64 duration_seconds = 5;
+    int64 play_count = 6;
+    int64 like_count = 7;
+    int64 uploader_id = 8;
+    repeated CategoryData categories = 9;
+    string upload_status = 10;
+    int64 created_at = 11;
+    bool is_liked = 12;
+}

@@ -1,31 +1,29 @@
-use serde::Deserialize;
-
-use crate::database::CatalogDb;
+use crate::database::{CatalogDb, music::BasicMusicData};
 
 pub trait PlaylistsDb {
-    async fn get_playlist(&self, playlist_id: i64) -> sqlx::Result<PlaylistEntry>;
+    async fn get_basic_playlist(&self, playlist_id: i64) -> sqlx::Result<BasicPlaylistData>;
     async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64>;
-    async fn remove_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
-    async fn check_uploader(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
+    async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
+    async fn check_owner(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn update_playlist(&self, playlist_id: i64, new_name: &str) -> sqlx::Result<()>;
-    async fn get_playlists_for_user(
+    async fn get_user_playlists(
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
-    ) -> sqlx::Result<Vec<PlaylistEntry>>;
+    ) -> sqlx::Result<Vec<BasicPlaylistData>>;
     async fn get_playlist_music(
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<PlaylistMusicEntry>>;
-    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<()>;
+    ) -> sqlx::Result<(Vec<BasicMusicData>, Option<i64>)>;
+    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<bool>;
 }
 
 impl PlaylistsDb for CatalogDb {
-    async fn get_playlist(&self, playlist_id: i64) -> sqlx::Result<PlaylistEntry> {
+    async fn get_basic_playlist(&self, playlist_id: i64) -> sqlx::Result<BasicPlaylistData> {
         sqlx::query_as!(
-            PlaylistEntry,
+            BasicPlaylistData,
             r"
             SELECT
                 P.id,
@@ -64,7 +62,7 @@ impl PlaylistsDb for CatalogDb {
         Ok(id)
     }
 
-    async fn remove_playlist(&self, playlist_id: i64) -> sqlx::Result<()> {
+    async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()> {
         let res = sqlx::query!(
             r"
             DELETE FROM playlists
@@ -81,7 +79,7 @@ impl PlaylistsDb for CatalogDb {
         Ok(())
     }
 
-    async fn check_uploader(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()> {
+    async fn check_owner(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()> {
         let stored_uploader = sqlx::query_scalar!(
             r"
             SELECT uploader_id FROM playlists
@@ -112,13 +110,13 @@ impl PlaylistsDb for CatalogDb {
         Ok(())
     }
 
-    async fn get_playlists_for_user(
+    async fn get_user_playlists(
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
-    ) -> sqlx::Result<Vec<PlaylistEntry>> {
+    ) -> sqlx::Result<Vec<BasicPlaylistData>> {
         sqlx::query_as!(
-            PlaylistEntry,
+            BasicPlaylistData,
             r"
             WITH cte AS (
                 SELECT
@@ -160,9 +158,8 @@ impl PlaylistsDb for CatalogDb {
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<PlaylistMusicEntry>> {
-        sqlx::query_as!(
-            PlaylistMusicEntry,
+    ) -> sqlx::Result<(Vec<BasicMusicData>, Option<i64>)> {
+        let rows = sqlx::query!(
             r#"
             SELECT
                 PM.id playlist_music_id,
@@ -190,49 +187,53 @@ impl PlaylistsDb for CatalogDb {
             requester_id,
         )
         .fetch_all(&self.pool)
-        .await
+        .await?;
+
+        let last_id = rows.last().map(|v| v.playlist_music_id);
+        let music = rows
+            .into_iter()
+            .map(|v| BasicMusicData {
+                id: v.music_id,
+                title: v.title,
+                thumbnail_id: v.thumbnail_id,
+                duration_seconds: v.duration_seconds,
+                play_count: v.play_count,
+                like_count: v.like_count,
+                is_liked: v.is_liked,
+                upload_status: v.upload_status,
+                uploader_id: v.uploader_id,
+            })
+            .collect();
+
+        Ok((music, last_id))
     }
 
-    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<()> {
-        sqlx::query!(
-            r"
-            WITH cte AS (
+    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<bool> {
+        sqlx::query_scalar!(
+            r#"
+            WITH deleted AS (
                 DELETE FROM playlist_music
                 WHERE playlist_id = $1 AND music_id = $2
                 RETURNING 1
+            ), inserted AS (
+                INSERT INTO playlist_music (playlist_id, music_id)
+                SELECT $1, $2
+                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                ON CONFLICT DO NOTHING
+                RETURNING 1
             )
-            INSERT INTO playlist_music (playlist_id, music_id)
-            SELECT $1, $2
-            WHERE NOT EXISTS (SELECT 1 FROM cte)
-            ON CONFLICT DO NOTHING;",
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_added!";"#,
             playlist_id,
             music_id,
         )
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
+        .fetch_one(&self.pool)
+        .await
     }
 }
 
-#[derive(Deserialize)]
-pub struct PlaylistEntry {
+pub struct BasicPlaylistData {
     pub id: i64,
     pub name: String,
     pub uploader_id: i64,
     pub thumbnail_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct PlaylistMusicEntry {
-    pub playlist_music_id: i64,
-    pub music_id: i64,
-    pub title: String,
-    pub thumbnail_id: Option<String>,
-    pub duration_seconds: Option<i64>,
-    pub play_count: i64,
-    pub like_count: i64,
-    pub is_liked: bool,
-    pub upload_status: String,
-    pub uploader_id: i64,
 }

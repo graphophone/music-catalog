@@ -5,16 +5,13 @@ use tonic::{Request, Response, Status, async_trait};
 use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
-    services::playlists_service::playlists::{
-        CheckUploaderReq, CreatePlaylistReq, Empty, MusicPage, PlaylistEntry, PlaylistId,
-        PlaylistMusicEntry, PlaylistMusicReq, PlaylistsPage, TogglePlaylistMusicReq,
-        UpdatePlaylistReq, UserPlaylistsReq, playlists_server::Playlists,
+    proto::{
+        BasicMusicData, BasicPlaylistData, BasicPlaylistPage, CheckPlaylistOwnerReq,
+        CreatePlaylistReq, Empty, GetPlaylistMusicReq, GetUserPlaylistsReq, PlaylistId,
+        PlaylistMembershipData, PlaylistMusicPage, TogglePlaylistMusicReq, UpdatePlaylistReq,
+        playlists_server::Playlists,
     },
 };
-
-pub mod playlists {
-    tonic::include_proto!("playlists");
-}
 
 pub struct PlaylistsService {
     catalog_db: Arc<CatalogDb>,
@@ -38,56 +35,52 @@ impl Playlists for PlaylistsService {
     ) -> Result<Response<PlaylistId>, Status> {
         let req = req.into_inner();
 
-        let id = self
+        let playlist_id = self
             .catalog_db
             .create_playlist(&req.name, req.uploader_id)
             .await
             .map_err(|_| Status::internal("failed to create playlist"))?;
 
-        Ok(Response::new(PlaylistId { playlist_id: id }))
+        Ok(Response::new(PlaylistId { playlist_id }))
     }
 
-    async fn get_playlist(
+    async fn get_basic_playlist(
         &self,
         req: Request<PlaylistId>,
-    ) -> Result<Response<PlaylistEntry>, Status> {
+    ) -> Result<Response<BasicPlaylistData>, Status> {
         let req = req.into_inner();
 
         let playlist = self
             .catalog_db
-            .get_playlist(req.playlist_id)
+            .get_basic_playlist(req.playlist_id)
             .await
             .map_err(|_| Status::internal("failed to get playlist"))?;
 
-        Ok(Response::new(PlaylistEntry {
-            id: playlist.id,
-            name: playlist.name,
-            uploader_id: playlist.uploader_id,
-            thumbnail_id: playlist
-                .thumbnail_id
-                .map(|v| self.thumbnail_storage.prepare_asset_id(&v)),
-        }))
+        Ok(Response::new(BasicPlaylistData::from_db(
+            playlist,
+            &self.thumbnail_storage,
+        )))
     }
 
-    async fn remove_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {
+    async fn delete_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
         self.catalog_db
-            .remove_playlist(req.playlist_id)
+            .delete_playlist(req.playlist_id)
             .await
-            .map_err(|_| Status::internal("failed to remove_playlist"))?;
+            .map_err(|_| Status::internal("failed to delete playlist"))?;
 
         Ok(Response::new(Empty {}))
     }
 
-    async fn check_uploader(
+    async fn check_owner(
         &self,
-        req: Request<CheckUploaderReq>,
+        req: Request<CheckPlaylistOwnerReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
         self.catalog_db
-            .check_uploader(req.playlist_id, req.uploader_id)
+            .check_owner(req.playlist_id, req.user_id)
             .await
             .map_err(|_| Status::unauthenticated("not uploader"))?;
 
@@ -108,77 +101,57 @@ impl Playlists for PlaylistsService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn get_playlists_for_user(
+    async fn get_user_playlists(
         &self,
-        req: Request<UserPlaylistsReq>,
-    ) -> Result<Response<PlaylistsPage>, Status> {
+        req: Request<GetUserPlaylistsReq>,
+    ) -> Result<Response<BasicPlaylistPage>, Status> {
         let req = req.into_inner();
 
-        let res = self
+        let playlists = self
             .catalog_db
-            .get_playlists_for_user(req.uploader_id, req.last_id)
+            .get_user_playlists(req.user_id, req.last_id)
             .await
-            .map_err(|_| Status::internal("failed to get playlists for user"))?;
+            .map_err(|_| Status::internal("failed to get playlists for user"))?
+            .into_iter()
+            .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+            .collect();
 
-        Ok(Response::new(PlaylistsPage {
-            playlist_entries: res
-                .into_iter()
-                .map(|v| PlaylistEntry {
-                    id: v.id,
-                    name: v.name,
-                    uploader_id: v.uploader_id,
-                    thumbnail_id: v
-                        .thumbnail_id
-                        .map(|t| self.thumbnail_storage.prepare_asset_id(&t)),
-                })
-                .collect(),
-        }))
+        Ok(Response::new(BasicPlaylistPage { playlists }))
     }
 
     async fn get_playlist_music(
         &self,
-        req: Request<PlaylistMusicReq>,
-    ) -> Result<Response<MusicPage>, Status> {
+        req: Request<GetPlaylistMusicReq>,
+    ) -> Result<Response<PlaylistMusicPage>, Status> {
         let req = req.into_inner();
 
-        let entries = self
+        let (music, last_id) = self
             .catalog_db
             .get_playlist_music(req.playlist_id, req.last_id, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get playlist music"))?;
 
-        Ok(Response::new(MusicPage {
-            music_entries: entries
+        Ok(Response::new(PlaylistMusicPage {
+            music: music
                 .into_iter()
-                .map(|v| PlaylistMusicEntry {
-                    playlist_music_id: v.playlist_music_id,
-                    music_id: v.music_id,
-                    title: v.title,
-                    thumbnail_id: v
-                        .thumbnail_id
-                        .map(|t| self.thumbnail_storage.prepare_asset_id(&t)),
-                    duration_seconds: v.duration_seconds,
-                    play_count: v.play_count,
-                    like_count: v.like_count,
-                    is_liked: v.is_liked,
-                    upload_status: v.upload_status,
-                    uploader_id: v.uploader_id,
-                })
+                .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
                 .collect(),
+            last_id,
         }))
     }
 
     async fn toggle_playlist_music(
         &self,
         req: Request<TogglePlaylistMusicReq>,
-    ) -> Result<Response<Empty>, Status> {
+    ) -> Result<Response<PlaylistMembershipData>, Status> {
         let req = req.into_inner();
 
-        self.catalog_db
+        let is_added = self
+            .catalog_db
             .toggle_playlist_music(req.playlist_id, req.music_id)
             .await
             .map_err(|_| Status::internal("failed to toggle playlist music"))?;
 
-        Ok(Response::new(Empty {}))
+        Ok(Response::new(PlaylistMembershipData { is_added }))
     }
 }

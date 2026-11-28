@@ -1,6 +1,8 @@
 syntax = "proto3";
 
-package categories;
+package catalog;
+
+import "catalog_types.proto";
 
 service Categories {
     rpc CreateCategory(CreateCategoryReq) returns (CategoryData);
@@ -9,11 +11,6 @@ service Categories {
 
 message CreateCategoryReq {
     string name = 1;
-}
-
-message CategoryData {
-    int64 id = 1;
-    string name = 2;
 }
 
 message GetCategoriesReq {

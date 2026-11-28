@@ -1,19 +1,19 @@
 syntax = "proto3";
 
-package playlists;
+package catalog;
+
+import "catalog_types.proto";
 
 service Playlists {
-    rpc GetPlaylist(PlaylistId) returns (PlaylistEntry);
+    rpc GetBasicPlaylist(PlaylistId) returns (BasicPlaylistData);
     rpc CreatePlaylist(CreatePlaylistReq) returns (PlaylistId);
-    rpc RemovePlaylist(PlaylistId) returns (Empty);
-    rpc CheckUploader(CheckUploaderReq) returns (Empty);
+    rpc DeletePlaylist(PlaylistId) returns (Empty);
+    rpc CheckOwner(CheckPlaylistOwnerReq) returns (Empty);
     rpc UpdatePlaylist(UpdatePlaylistReq) returns (Empty);
-    rpc GetPlaylistsForUser(UserPlaylistsReq) returns (PlaylistsPage);
-    rpc GetPlaylistMusic(PlaylistMusicReq) returns (MusicPage);
-    rpc TogglePlaylistMusic(TogglePlaylistMusicReq) returns (Empty);
+    rpc GetUserPlaylists(GetUserPlaylistsReq) returns (BasicPlaylistPage);
+    rpc GetPlaylistMusic(GetPlaylistMusicReq) returns (PlaylistMusicPage);
+    rpc TogglePlaylistMusic(TogglePlaylistMusicReq) returns (PlaylistMembershipData);
 }
-
-message Empty {}
 
 message UpdatePlaylistReq {
     int64 playlist_id = 1;
@@ -29,35 +29,36 @@ message PlaylistId {
     int64 playlist_id = 1;
 }
 
-message PlaylistMusicReq {
+message GetPlaylistMusicReq {
     int64 playlist_id = 1;
     optional int64 last_id = 2;
     optional int64 requester_id = 3;
 }
 
-message PlaylistEntry {
+message BasicPlaylistData {
     int64 id = 1;
     string name = 2;
     int64 uploader_id = 3;
-    optional string thumbnail_id = 4;
+    optional string thumbnail_url = 4;
 }
 
-message UserPlaylistsReq {
-    int64 uploader_id = 1;
+message GetUserPlaylistsReq {
+    int64 user_id = 1;
     optional int64 last_id = 2;
 }
 
-message PlaylistsPage {
-    repeated PlaylistEntry playlist_entries = 1;
+message BasicPlaylistPage {
+    repeated BasicPlaylistData playlists = 1;
 }
 
-message MusicPage {
-    repeated PlaylistMusicEntry music_entries = 1;
+message PlaylistMusicPage {
+    repeated BasicMusicData music = 1;
+    optional int64 last_id = 2;
 }
 
-message CheckUploaderReq {
+message CheckPlaylistOwnerReq {
     int64 playlist_id = 1;
-    int64 uploader_id = 2;
+    int64 user_id = 2;
 }
 
 message TogglePlaylistMusicReq {
@@ -65,15 +66,6 @@ message TogglePlaylistMusicReq {
     int64 music_id = 2;
 }
 
-message PlaylistMusicEntry {
-    int64 playlist_music_id = 1;
-    int64 music_id = 10;
-    string title = 2;
-    optional string thumbnail_id = 3;
-    optional int64 duration_seconds = 4;
-    int64 play_count = 5;
-    int64 like_count = 6;
-    bool is_liked = 7;
-    string upload_status = 8;
-    int64 uploader_id = 9;
+message PlaylistMembershipData {
+    bool is_added = 1;
 }

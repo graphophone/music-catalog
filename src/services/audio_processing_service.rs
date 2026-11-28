@@ -6,16 +6,12 @@ use crate::{
     asset_storage::AssetStorage,
     database::{
         CatalogDb,
-        music::{LinkAudio, MusicDb},
+        music::{LinkAudioData, MusicDb},
     },
-    services::audio_processing_service::audio_processing::{
-        Empty, HslId, MusicId, audio_processing_server::AudioProcessing,
+    proto::{
+        Empty, MusicId, NotifyAudioProcessingFinishedReq, audio_processing_server::AudioProcessing,
     },
 };
-
-pub mod audio_processing {
-    tonic::include_proto!("audio_processing");
-}
 
 pub struct AudioProcessingService {
     catalog_db: Arc<CatalogDb>,
@@ -63,7 +59,7 @@ impl AudioProcessing for AudioProcessingService {
 
     async fn notify_audio_processing_finished(
         &self,
-        req: Request<HslId>,
+        req: Request<NotifyAudioProcessingFinishedReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
@@ -71,7 +67,7 @@ impl AudioProcessing for AudioProcessingService {
             .catalog_db
             .link_music_audio(
                 req.music_id,
-                &LinkAudio {
+                &LinkAudioData {
                     audio_id: req.hls_id,
                     duration_seconds: req.duration_seconds,
                 },
