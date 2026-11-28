@@ -1,9 +1,10 @@
 use serde::Deserialize;
 
-use crate::database::{CatalogDb, music};
+use crate::database::CatalogDb;
 
 pub trait PlaylistsDb {
-    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<()>;
+    async fn get_playlist(&self, playlist_id: i64) -> sqlx::Result<PlaylistEntry>;
+    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64>;
     async fn remove_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
     async fn check_uploader(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn update_playlist(&self, playlist_id: i64, new_name: &str) -> sqlx::Result<()>;
@@ -17,23 +18,50 @@ pub trait PlaylistsDb {
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<music::MusicEntry>>;
+    ) -> sqlx::Result<Vec<PlaylistMusicEntry>>;
     async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<()>;
 }
 
 impl PlaylistsDb for CatalogDb {
-    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<()> {
-        sqlx::query!(
+    async fn get_playlist(&self, playlist_id: i64) -> sqlx::Result<PlaylistEntry> {
+        sqlx::query_as!(
+            PlaylistEntry,
+            r"
+            SELECT
+                P.id,
+                P.name,
+                P.uploader_id,
+                (
+                    SELECT M.thumbnail_id
+                    FROM playlist_music PM
+                    JOIN music M
+                    ON PM.music_id = M.id
+                    WHERE PM.playlist_id = $1
+                        AND M.thumbnail_id IS NOT NULL
+                    ORDER BY PM.id
+                    LIMIT 1
+                ) thumbnail_id
+            FROM playlists P
+            WHERE id = $1;",
+            playlist_id,
+        )
+        .fetch_one(&self.pool)
+        .await
+    }
+
+    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64> {
+        let id = sqlx::query_scalar!(
             r"
             INSERT INTO playlists (name, uploader_id)
-            VALUES ($1, $2);",
+            VALUES ($1, $2)
+            RETURNING id;",
             name,
             uploader_id,
         )
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await?;
 
-        Ok(())
+        Ok(id)
     }
 
     async fn remove_playlist(&self, playlist_id: i64) -> sqlx::Result<()> {
@@ -93,30 +121,35 @@ impl PlaylistsDb for CatalogDb {
             PlaylistEntry,
             r"
             WITH cte AS (
-                SELECT P.id playlist_id, M.thumbnail_id
+                SELECT
+                    P.id,
+                    P.name,
+                    P.uploader_id
                 FROM playlists P
+                WHERE P.uploader_id = $1 AND P.id < $2
+                ORDER BY P.id DESC
+                LIMIT 10
+            ), thumbnails AS (
+                SELECT DISTINCT ON (P.id) P.id, M.thumbnail_id
+                FROM cte P
                 LEFT JOIN playlist_music PM
                 ON PM.playlist_id = P.id
                 LEFT JOIN music M
                 ON PM.music_id = M.id
-                WHERE P.uploader_id = $1
-                    AND M.thumbnail_id IS NOT NULL
-                ORDER BY PM.created_at
-                LIMIT 1
+                WHERE M.thumbnail_id IS NOT NULL
+                ORDER BY P.id, PM.id
             )
             SELECT
                 P.id,
                 P.name,
                 P.uploader_id,
                 PT.thumbnail_id
-            FROM playlists P
-            LEFT JOIN cte PT
-            ON PT.playlist_id = P.id
-            WHERE P.uploader_id = $1 AND P.id > $2
-            ORDER BY P.created_at
-            LIMIT 10;",
+            FROM cte P
+            LEFT JOIN thumbnails PT
+            ON P.id = PT.id
+            ORDER BY P.id DESC;",
             uploader_id,
-            last_id.unwrap_or(-1),
+            last_id.unwrap_or(i64::MAX),
         )
         .fetch_all(&self.pool)
         .await
@@ -127,12 +160,13 @@ impl PlaylistsDb for CatalogDb {
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<Vec<music::MusicEntry>> {
+    ) -> sqlx::Result<Vec<PlaylistMusicEntry>> {
         sqlx::query_as!(
-            music::MusicEntry,
+            PlaylistMusicEntry,
             r#"
             SELECT
-                M.id,
+                PM.id playlist_music_id,
+                M.id music_id,
                 M.title,
                 M.thumbnail_id,
                 M.duration_seconds,
@@ -148,10 +182,11 @@ impl PlaylistsDb for CatalogDb {
             ON ML.music_id = M.id
             WHERE PM.playlist_id = $1
                 AND PM.id > $2
-            GROUP BY M.id, PM.created_at
-            ORDER BY PM.created_at;"#,
+            GROUP BY M.id, PM.id
+            ORDER BY PM.id
+            LIMIT 10;"#,
             playlist_id,
-            last_id.unwrap_or(-1),
+            last_id.unwrap_or(i64::MIN),
             requester_id,
         )
         .fetch_all(&self.pool)
@@ -186,4 +221,18 @@ pub struct PlaylistEntry {
     pub name: String,
     pub uploader_id: i64,
     pub thumbnail_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PlaylistMusicEntry {
+    pub playlist_music_id: i64,
+    pub music_id: i64,
+    pub title: String,
+    pub thumbnail_id: Option<String>,
+    pub duration_seconds: Option<i64>,
+    pub play_count: i64,
+    pub like_count: i64,
+    pub is_liked: bool,
+    pub upload_status: String,
+    pub uploader_id: i64,
 }

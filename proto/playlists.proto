@@ -3,7 +3,8 @@ syntax = "proto3";
 package playlists;
 
 service Playlists {
-    rpc CreatePlaylist(CreatePlaylistReq) returns (Empty);
+    rpc GetPlaylist(PlaylistId) returns (PlaylistEntry);
+    rpc CreatePlaylist(CreatePlaylistReq) returns (PlaylistId);
     rpc RemovePlaylist(PlaylistId) returns (Empty);
     rpc CheckUploader(CheckUploaderReq) returns (Empty);
     rpc UpdatePlaylist(UpdatePlaylistReq) returns (Empty);
@@ -51,7 +52,7 @@ message PlaylistsPage {
 }
 
 message MusicPage {
-    repeated MusicEntry music_entries = 1;
+    repeated PlaylistMusicEntry music_entries = 1;
 }
 
 message CheckUploaderReq {
@@ -64,8 +65,9 @@ message TogglePlaylistMusicReq {
     int64 music_id = 2;
 }
 
-message MusicEntry {
-    int64 id = 1;
+message PlaylistMusicEntry {
+    int64 playlist_music_id = 1;
+    int64 music_id = 10;
     string title = 2;
     optional string thumbnail_id = 3;
     optional int64 duration_seconds = 4;

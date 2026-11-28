@@ -6,9 +6,9 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
     services::playlists_service::playlists::{
-        CheckUploaderReq, CreatePlaylistReq, Empty, MusicEntry, MusicPage, PlaylistEntry,
-        PlaylistId, PlaylistMusicReq, PlaylistsPage, TogglePlaylistMusicReq, UpdatePlaylistReq,
-        UserPlaylistsReq, playlists_server::Playlists,
+        CheckUploaderReq, CreatePlaylistReq, Empty, MusicPage, PlaylistEntry, PlaylistId,
+        PlaylistMusicEntry, PlaylistMusicReq, PlaylistsPage, TogglePlaylistMusicReq,
+        UpdatePlaylistReq, UserPlaylistsReq, playlists_server::Playlists,
     },
 };
 
@@ -35,15 +35,38 @@ impl Playlists for PlaylistsService {
     async fn create_playlist(
         &self,
         req: Request<CreatePlaylistReq>,
-    ) -> Result<Response<Empty>, Status> {
+    ) -> Result<Response<PlaylistId>, Status> {
         let req = req.into_inner();
 
-        self.catalog_db
+        let id = self
+            .catalog_db
             .create_playlist(&req.name, req.uploader_id)
             .await
             .map_err(|_| Status::internal("failed to create playlist"))?;
 
-        Ok(Response::new(Empty {}))
+        Ok(Response::new(PlaylistId { playlist_id: id }))
+    }
+
+    async fn get_playlist(
+        &self,
+        req: Request<PlaylistId>,
+    ) -> Result<Response<PlaylistEntry>, Status> {
+        let req = req.into_inner();
+
+        let playlist = self
+            .catalog_db
+            .get_playlist(req.playlist_id)
+            .await
+            .map_err(|_| Status::internal("failed to get playlist"))?;
+
+        Ok(Response::new(PlaylistEntry {
+            id: playlist.id,
+            name: playlist.name,
+            uploader_id: playlist.uploader_id,
+            thumbnail_id: playlist
+                .thumbnail_id
+                .map(|v| self.thumbnail_storage.prepare_asset_id(&v)),
+        }))
     }
 
     async fn remove_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {
@@ -127,8 +150,9 @@ impl Playlists for PlaylistsService {
         Ok(Response::new(MusicPage {
             music_entries: entries
                 .into_iter()
-                .map(|v| MusicEntry {
-                    id: v.id,
+                .map(|v| PlaylistMusicEntry {
+                    playlist_music_id: v.playlist_music_id,
+                    music_id: v.music_id,
                     title: v.title,
                     thumbnail_id: v
                         .thumbnail_id
