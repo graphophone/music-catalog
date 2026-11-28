@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package catalog;
+
+import "catalog_types.proto";
+
+service Tracks {
+    rpc CheckOwner(CheckTrackOwnerReq) returns (Empty);
+    rpc GetFullTrack(GetFullTrackReq) returns (FullTrackData);
+    rpc CreateTrack(CreateTrackReq) returns (TrackId);
+    rpc UpdateTrack(UpdateTrackReq) returns (Empty);
+    rpc UploadThumbnail(UploadAssetReq) returns (UploadAssetData);
+    rpc NotifyUploadThumbnail(NotifyUploadAssetReq) returns (Empty);
+    rpc RemoveThumbnail(RemoveThumbnailReq) returns (Empty);
+    rpc UploadTrackAudio(UploadAssetReq) returns (UploadAssetData);
+    rpc NotifyUploadTrackAudio(NotifyUploadAssetReq) returns (Empty);
+    rpc DeleteTrack(TrackId) returns (Empty);
+    rpc RequestTrackPlay(TrackId) returns (TrackPlayData);
+
+    rpc GetUserTracks(GetUserTracksReq) returns (BasicTrackPage);
+    rpc GetBasicTracks(GetBasicTracksReq) returns (BasicTracksData);
+}
+
+message GetBasicTracksReq {
+    repeated int64 track_ids = 1;
+    optional int64 requester_id = 2;
+}
+
+message BasicTracksData {
+    repeated BasicTrackData tracks = 1;
+}
+
+message GetUserTracksReq {
+    int64 user_id = 1;
+    int32 page_number = 2;
+    optional int64 requester_id = 3;
+}
+
+message BasicTrackPage {
+    repeated BasicTrackData tracks = 1;
+    int64 total_pages = 2;
+}
+
+message CheckTrackOwnerReq {
+    int64 track_id = 1;
+    int64 user_id = 2;
+}
+
+message CreateTrackReq {
+    string title = 1;
+    optional string description = 2;
+    int64 uploader_id = 3;
+    repeated int64 categories_ids = 4;
+}
+
+message UpdateTrackReq {
+    int64 track_id = 1;
+    string title = 2;
+    optional string description = 3;
+    repeated int64 categories_ids = 4;
+}
+
+message UploadAssetReq {
+    int64 track_id = 1;
+    string mime_type = 2;
+}
+
+message UploadAssetData {
+    string upload_url = 1;
+    string asset_id = 2;
+}
+
+message NotifyUploadAssetReq {
+    int64 track_id = 1;
+    string asset_id = 2;
+}
+
+message RemoveThumbnailReq {
+    int64 track_id = 1;
+}
+
+message GetFullTrackReq {
+    int64 track_id = 1;
+    optional int64 requester_id = 2;
+}
+
+message TrackPlayData {
+    string hls_master_url = 1;
+}

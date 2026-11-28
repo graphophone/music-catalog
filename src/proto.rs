@@ -11,51 +11,51 @@ impl From<database::categories::CategoryData> for CategoryData {
     }
 }
 
-impl BasicMusicData {
+impl BasicTrackData {
     pub fn from_db(
-        music: database::music::BasicMusicData,
+        track: database::tracks::BasicTrackData,
         thumbnail_storage: &AssetStorage,
     ) -> Self {
-        BasicMusicData {
-            id: music.id,
-            title: music.title,
-            thumbnail_url: music
+        BasicTrackData {
+            id: track.id,
+            title: track.title,
+            thumbnail_url: track
                 .thumbnail_id
                 .map(|v| thumbnail_storage.prepare_asset_url(&v)),
-            duration_seconds: music.duration_seconds,
-            play_count: music.play_count,
-            like_count: music.like_count,
-            is_liked: music.is_liked,
-            upload_status: music.upload_status,
-            uploader_id: music.uploader_id,
+            duration_seconds: track.duration_seconds,
+            play_count: track.play_count,
+            like_count: track.like_count,
+            is_liked: track.is_liked,
+            upload_status: track.upload_status,
+            uploader_id: track.uploader_id,
         }
     }
 }
 
-impl FullMusicData {
+impl FullTrackData {
     pub fn from_db(
-        music: database::music::FullMusicData,
+        track: database::tracks::FullTrackData,
         thumbnail_storage: &AssetStorage,
     ) -> Self {
-        FullMusicData {
-            id: music.id,
-            title: music.title,
-            description: music.description,
-            thumbnail_url: music
+        FullTrackData {
+            id: track.id,
+            title: track.title,
+            description: track.description,
+            thumbnail_url: track
                 .thumbnail_id
                 .map(|v| thumbnail_storage.prepare_asset_url(&v)),
-            duration_seconds: music.duration_seconds,
-            play_count: music.play_count,
-            like_count: music.like_count,
-            uploader_id: music.uploader_id,
-            categories: music
+            duration_seconds: track.duration_seconds,
+            play_count: track.play_count,
+            like_count: track.like_count,
+            uploader_id: track.uploader_id,
+            categories: track
                 .categories
                 .into_iter()
                 .map(CategoryData::from)
                 .collect(),
-            upload_status: music.upload_status,
-            created_at: music.created_at.unix_timestamp(),
-            is_liked: music.is_liked,
+            upload_status: track.upload_status,
+            created_at: track.created_at.unix_timestamp(),
+            is_liked: track.is_liked,
         }
     }
 }

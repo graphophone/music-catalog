@@ -3,9 +3,9 @@ use sqlx::PgConnection;
 use crate::database::CatalogDb;
 
 pub trait CategoriesDb {
-    async fn get_categories_for_music_with_transaction(
+    async fn get_categories_for_track_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
     ) -> Result<Vec<CategoryData>, sqlx::Error>;
     async fn create_category(&self, category_name: String) -> Result<CategoryData, sqlx::Error>;
     async fn get_categories(
@@ -15,31 +15,31 @@ pub trait CategoriesDb {
         page_size: i32,
     ) -> Result<Vec<CategoryData>, sqlx::Error>;
     async fn get_categories_count(&self) -> Result<i64, sqlx::Error>;
-    async fn link_music_categories_with_transaction(
+    async fn link_track_categories_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
         categories_ids: &[i64],
     ) -> Result<(), sqlx::Error>;
-    async fn unlink_music_categories_with_transaction(
+    async fn unlink_track_categories_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
         categories_ids: &[i64],
     ) -> Result<(), sqlx::Error>;
 }
 
 impl CategoriesDb for CatalogDb {
-    async fn get_categories_for_music_with_transaction(
+    async fn get_categories_for_track_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
     ) -> Result<Vec<CategoryData>, sqlx::Error> {
         let categories = sqlx::query_as!(
             CategoryData,
             r"SELECT c.*
             FROM categories c
-            JOIN music_categories tc
+            JOIN track_categories tc
             ON tc.category_id = c.id
-            WHERE tc.music_id = $1;",
-            music_id
+            WHERE tc.track_id = $1;",
+            track_id
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -82,20 +82,20 @@ impl CategoriesDb for CatalogDb {
         Ok(categories)
     }
 
-    async fn link_music_categories_with_transaction(
+    async fn link_track_categories_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
         categories_ids: &[i64],
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
             r"
-            INSERT INTO music_categories (music_id, category_id)
+            INSERT INTO track_categories (track_id, category_id)
             SELECT $1, *
             FROM (
                 SELECT * FROM UNNEST($2::bigint[])
             )
             ON CONFLICT DO NOTHING;",
-            music_id,
+            track_id,
             &categories_ids
         )
         .execute(tx)
@@ -103,18 +103,18 @@ impl CategoriesDb for CatalogDb {
         Ok(())
     }
 
-    async fn unlink_music_categories_with_transaction(
+    async fn unlink_track_categories_with_transaction(
         tx: &mut PgConnection,
-        music_id: i64,
+        track_id: i64,
         categories_ids: &[i64],
     ) -> Result<(), sqlx::Error> {
         sqlx::query!(
             r"
-            DELETE FROM music_categories 
+            DELETE FROM track_categories 
             WHERE
-                music_id = $1 AND
+                track_id = $1 AND
                 category_id NOT IN (SELECT * FROM UNNEST($2::bigint[]));",
-            music_id,
+            track_id,
             &categories_ids
         )
         .execute(tx)

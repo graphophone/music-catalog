@@ -4,7 +4,7 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, likes::LikesDb},
     proto::{
-        BasicMusicData, GetUserLikedMusicReq, LikedMusicPage, MusicLikeData, ToggleMusicLikeReq,
+        BasicTrackData, GetUserLikedTracksReq, LikedTrackPage, ToggleTrackLikeReq, TrackLikeData,
         likes_server::Likes,
     },
 };
@@ -26,43 +26,43 @@ impl LikesService {
 
 #[async_trait]
 impl Likes for LikesService {
-    async fn toggle_music_like(
+    async fn toggle_track_like(
         &self,
-        req: Request<ToggleMusicLikeReq>,
-    ) -> Result<Response<MusicLikeData>, Status> {
+        req: Request<ToggleTrackLikeReq>,
+    ) -> Result<Response<TrackLikeData>, Status> {
         let req = req.into_inner();
         match self
             .catalog_db
-            .toggle_music_like(req.user_id, req.music_id)
+            .toggle_track_like(req.user_id, req.track_id)
             .await
         {
-            Ok(is_liked) => Ok(Response::new(MusicLikeData { is_liked })),
+            Ok(is_liked) => Ok(Response::new(TrackLikeData { is_liked })),
             Err(e) => Err(Status::from_error(Box::new(e))),
         }
     }
 
-    async fn get_user_liked_music(
+    async fn get_user_liked_tracks(
         &self,
-        req: Request<GetUserLikedMusicReq>,
-    ) -> Result<Response<LikedMusicPage>, Status> {
+        req: Request<GetUserLikedTracksReq>,
+    ) -> Result<Response<LikedTrackPage>, Status> {
         let req = req.into_inner();
-        let liked_music = self.catalog_db.get_user_liked_music(
+        let liked_tracks = self.catalog_db.get_user_liked_tracks(
             req.user_id,
             req.page_number,
             req.page_size,
             req.requester_id,
         );
-        let total_count = self.catalog_db.get_user_liked_music_count(req.user_id);
+        let total_count = self.catalog_db.get_user_liked_tracks_count(req.user_id);
 
-        let (liked_music, total_count) = match tokio::try_join!(liked_music, total_count) {
+        let (liked_tracks, total_count) = match tokio::try_join!(liked_tracks, total_count) {
             Ok(v) => v,
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
-        Ok(Response::new(LikedMusicPage {
-            music: liked_music
+        Ok(Response::new(LikedTrackPage {
+            tracks: liked_tracks
                 .into_iter()
-                .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
+                .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
             total_count,
         }))

@@ -35,11 +35,11 @@ impl AudioProcessingQueue {
 
     pub async fn send_audio_processing_request(
         &self,
-        music_id: i64,
+        track_id: i64,
         audio_id: &str,
     ) -> anyhow::Result<()> {
         let req = serde_json::json!({
-            "music_id": music_id,
+            "track_id": track_id,
             "audio_id": audio_id,
         });
 

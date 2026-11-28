@@ -1,4 +1,4 @@
-use crate::database::{CatalogDb, music::BasicMusicData};
+use crate::database::{CatalogDb, tracks::BasicTrackData};
 
 pub trait PlaylistsDb {
     async fn get_basic_playlist(&self, playlist_id: i64) -> sqlx::Result<BasicPlaylistData>;
@@ -11,13 +11,13 @@ pub trait PlaylistsDb {
         uploader_id: i64,
         last_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>>;
-    async fn get_playlist_music(
+    async fn get_playlist_tracks(
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicMusicData>, Option<i64>)>;
-    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<bool>;
+    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)>;
+    async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool>;
 }
 
 impl PlaylistsDb for CatalogDb {
@@ -30,13 +30,13 @@ impl PlaylistsDb for CatalogDb {
                 P.name,
                 P.uploader_id,
                 (
-                    SELECT M.thumbnail_id
-                    FROM playlist_music PM
-                    JOIN music M
-                    ON PM.music_id = M.id
-                    WHERE PM.playlist_id = $1
-                        AND M.thumbnail_id IS NOT NULL
-                    ORDER BY PM.id
+                    SELECT T.thumbnail_id
+                    FROM playlist_tracks PT
+                    JOIN tracks T
+                    ON PT.track_id = T.id
+                    WHERE PT.playlist_id = $1
+                        AND T.thumbnail_id IS NOT NULL
+                    ORDER BY PT.id
                     LIMIT 1
                 ) thumbnail_id
             FROM playlists P
@@ -128,23 +128,23 @@ impl PlaylistsDb for CatalogDb {
                 ORDER BY P.id DESC
                 LIMIT 10
             ), thumbnails AS (
-                SELECT DISTINCT ON (P.id) P.id, M.thumbnail_id
+                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
                 FROM cte P
-                LEFT JOIN playlist_music PM
-                ON PM.playlist_id = P.id
-                LEFT JOIN music M
-                ON PM.music_id = M.id
-                WHERE M.thumbnail_id IS NOT NULL
-                ORDER BY P.id, PM.id
+                LEFT JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                LEFT JOIN tracks T
+                ON PT.track_id = T.id
+                WHERE T.thumbnail_id IS NOT NULL
+                ORDER BY P.id, PT.id
             )
             SELECT
                 P.id,
                 P.name,
                 P.uploader_id,
-                PT.thumbnail_id
+                TH.thumbnail_id
             FROM cte P
-            LEFT JOIN thumbnails PT
-            ON P.id = PT.id
+            LEFT JOIN thumbnails TH
+            ON P.id = TH.id
             ORDER BY P.id DESC;",
             uploader_id,
             last_id.unwrap_or(i64::MAX),
@@ -153,34 +153,34 @@ impl PlaylistsDb for CatalogDb {
         .await
     }
 
-    async fn get_playlist_music(
+    async fn get_playlist_tracks(
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicMusicData>, Option<i64>)> {
+    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)> {
         let rows = sqlx::query!(
             r#"
             SELECT
-                PM.id playlist_music_id,
-                M.id music_id,
-                M.title,
-                M.thumbnail_id,
-                M.duration_seconds,
-                M.play_count,
-                COUNT(ML.user_id) AS "like_count!",
-                COALESCE(BOOL_OR(ML.user_id = $3), FALSE) AS "is_liked!",
-                M.upload_status,
-                M.uploader_id
-            FROM playlist_music PM
-            LEFT JOIN music M
-            ON PM.music_id = M.id
-            LEFT JOIN music_likes ML
-            ON ML.music_id = M.id
-            WHERE PM.playlist_id = $1
-                AND PM.id > $2
-            GROUP BY M.id, PM.id
-            ORDER BY PM.id
+                PT.id playlist_track_id,
+                T.id track_id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id
+            FROM playlist_tracks PT
+            LEFT JOIN tracks T
+            ON PT.track_id = T.id
+            LEFT JOIN track_likes TL
+            ON TL.track_id = T.id
+            WHERE PT.playlist_id = $1
+                AND PT.id > $2
+            GROUP BY T.id, PT.id
+            ORDER BY PT.id
             LIMIT 10;"#,
             playlist_id,
             last_id.unwrap_or(i64::MIN),
@@ -189,11 +189,11 @@ impl PlaylistsDb for CatalogDb {
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = rows.last().map(|v| v.playlist_music_id);
-        let music = rows
+        let last_id = rows.last().map(|v| v.playlist_track_id);
+        let tracks = rows
             .into_iter()
-            .map(|v| BasicMusicData {
-                id: v.music_id,
+            .map(|v| BasicTrackData {
+                id: v.track_id,
                 title: v.title,
                 thumbnail_id: v.thumbnail_id,
                 duration_seconds: v.duration_seconds,
@@ -205,18 +205,18 @@ impl PlaylistsDb for CatalogDb {
             })
             .collect();
 
-        Ok((music, last_id))
+        Ok((tracks, last_id))
     }
 
-    async fn toggle_playlist_music(&self, playlist_id: i64, music_id: i64) -> sqlx::Result<bool> {
+    async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool> {
         sqlx::query_scalar!(
             r#"
             WITH deleted AS (
-                DELETE FROM playlist_music
-                WHERE playlist_id = $1 AND music_id = $2
+                DELETE FROM playlist_tracks
+                WHERE playlist_id = $1 AND track_id = $2
                 RETURNING 1
             ), inserted AS (
-                INSERT INTO playlist_music (playlist_id, music_id)
+                INSERT INTO playlist_tracks (playlist_id, track_id)
                 SELECT $1, $2
                 WHERE NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT DO NOTHING
@@ -224,7 +224,7 @@ impl PlaylistsDb for CatalogDb {
             )
             SELECT EXISTS (SELECT 1 FROM inserted) AS "is_added!";"#,
             playlist_id,
-            music_id,
+            track_id,
         )
         .fetch_one(&self.pool)
         .await

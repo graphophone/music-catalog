@@ -4,14 +4,14 @@ use crate::asset_storage::AssetStorage;
 use crate::audio_processing_queue::AudioProcessingQueue;
 use crate::database;
 use crate::database::CatalogDb;
-use crate::database::music::MusicDb;
-use crate::proto::music_server::Music;
+use crate::database::tracks::TracksDb;
+use crate::proto::tracks_server::Tracks;
 use crate::proto::*;
 use tonic::{Request, Response, Status};
 
 const ALLOWED_AUDIO_TYPES: [&'static str; 3] = ["audio/mpeg", "audio/wav", "audio/flac"];
 
-pub struct MusicService {
+pub struct TracksService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
     raw_audio_storage: Arc<AssetStorage>,
@@ -19,16 +19,16 @@ pub struct MusicService {
     audio_processing_queue: Arc<AudioProcessingQueue>,
 }
 
-impl MusicService {
+impl TracksService {
     pub async fn build(
-        music_db: Arc<CatalogDb>,
+        catalog_db: Arc<CatalogDb>,
         thumbnail_storage: Arc<AssetStorage>,
         raw_audio_storage: Arc<AssetStorage>,
         hls_storage: Arc<AssetStorage>,
         audio_processing_queue: Arc<AudioProcessingQueue>,
-    ) -> anyhow::Result<MusicService> {
-        Ok(MusicService {
-            catalog_db: music_db,
+    ) -> anyhow::Result<TracksService> {
+        Ok(TracksService {
+            catalog_db,
             thumbnail_storage,
             raw_audio_storage,
             hls_storage,
@@ -38,60 +38,60 @@ impl MusicService {
 }
 
 #[tonic::async_trait]
-impl Music for MusicService {
-    async fn get_full_music(
+impl Tracks for TracksService {
+    async fn get_full_track(
         &self,
-        req: Request<GetFullMusicReq>,
-    ) -> Result<Response<FullMusicData>, Status> {
+        req: Request<GetFullTrackReq>,
+    ) -> Result<Response<FullTrackData>, Status> {
         let req = req.into_inner();
 
-        let music = match self
+        let track = match self
             .catalog_db
-            .get_full_music(req.music_id, req.requester_id)
+            .get_full_track(req.track_id, req.requester_id)
             .await
         {
             Ok(v) => v,
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
-        Ok(Response::new(FullMusicData::from_db(
-            music,
+        Ok(Response::new(FullTrackData::from_db(
+            track,
             &self.thumbnail_storage,
         )))
     }
 
-    async fn create_music(
+    async fn create_track(
         &self,
-        req: Request<CreateMusicReq>,
-    ) -> Result<Response<MusicId>, Status> {
+        req: Request<CreateTrackReq>,
+    ) -> Result<Response<TrackId>, Status> {
         let req = req.into_inner();
 
-        let data = database::music::CreateMusicData {
+        let data = database::tracks::CreateTrackData {
             title: req.title,
             description: req.description,
             uploader_id: req.uploader_id,
             categories_ids: req.categories_ids,
         };
 
-        match self.catalog_db.create_music(&data).await {
-            Ok(music_id) => Ok(Response::new(MusicId { music_id })),
+        match self.catalog_db.create_track(&data).await {
+            Ok(track_id) => Ok(Response::new(TrackId { track_id })),
             Err(e) => Err(Status::from_error(Box::new(e))),
         }
     }
 
-    async fn update_music(&self, req: Request<UpdateMusicReq>) -> Result<Response<Empty>, Status> {
+    async fn update_track(&self, req: Request<UpdateTrackReq>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let data = database::music::UpdateMusicData {
+        let data = database::tracks::UpdateTrackData {
             title: req.title,
             description: req.description,
             categories_ids: req.categories_ids,
         };
 
-        match self.catalog_db.update_music(req.music_id, &data).await {
+        match self.catalog_db.update_track(req.track_id, &data).await {
             Ok(_) => Ok(Response::new(Empty {})),
-            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("music not found")),
+            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("track not found")),
             Err(e) => Err(Status::from_error(Box::new(e))),
         }
     }
@@ -122,7 +122,7 @@ impl Music for MusicService {
 
         let old_thumbnail_id = self
             .catalog_db
-            .update_thumbnail(req.music_id, Some(req.asset_id))
+            .update_thumbnail(req.track_id, Some(req.asset_id))
             .await
             .map_err(|e| Status::from_error(Box::new(e)))?;
 
@@ -145,7 +145,7 @@ impl Music for MusicService {
 
         let old_thumbnail_id = self
             .catalog_db
-            .update_thumbnail(req.music_id, None)
+            .update_thumbnail(req.track_id, None)
             .await
             .map_err(|e| Status::from_error(Box::new(e)))?;
 
@@ -160,12 +160,12 @@ impl Music for MusicService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn delete_music(&self, req: Request<MusicId>) -> Result<Response<Empty>, Status> {
+    async fn delete_track(&self, req: Request<TrackId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let assets = match self.catalog_db.delete_music(req.music_id).await {
+        let assets = match self.catalog_db.delete_track(req.track_id).await {
             Ok(v) => v,
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
@@ -189,7 +189,7 @@ impl Music for MusicService {
             let hls_storage = Arc::clone(&self.hls_storage);
             tokio::spawn(async move {
                 let _ = hls_storage
-                    .remove_objects_with_prefix(format!("{}/", req.music_id))
+                    .remove_objects_with_prefix(format!("{}/", req.track_id))
                     .await;
             });
         };
@@ -197,24 +197,24 @@ impl Music for MusicService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn request_music_play(
+    async fn request_track_play(
         &self,
-        req: Request<MusicId>,
-    ) -> Result<Response<MusicPlayData>, Status> {
+        req: Request<TrackId>,
+    ) -> Result<Response<TrackPlayData>, Status> {
         let req = req.into_inner();
 
-        let hls_id = match self.catalog_db.register_play(req.music_id).await {
+        let hls_id = match self.catalog_db.register_play(req.track_id).await {
             Ok(v) => v,
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("music not found")),
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
         };
 
-        Ok(Response::new(MusicPlayData {
+        Ok(Response::new(TrackPlayData {
             hls_master_url: self.hls_storage.prepare_asset_url(&hls_id),
         }))
     }
 
-    async fn upload_music_audio(
+    async fn upload_track_audio(
         &self,
         req: Request<UploadAssetReq>,
     ) -> Result<Response<UploadAssetData>, Status> {
@@ -236,20 +236,20 @@ impl Music for MusicService {
         }))
     }
 
-    async fn notify_upload_music_audio(
+    async fn notify_upload_track_audio(
         &self,
         req: Request<NotifyUploadAssetReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
         self.catalog_db
-            .update_raw_audio(req.music_id, &req.asset_id)
+            .update_raw_audio(req.track_id, &req.asset_id)
             .await
             .map_err(|_| Status::internal("failed to set raw audio"))?;
 
         let res = self
             .audio_processing_queue
-            .send_audio_processing_request(req.music_id, &req.asset_id)
+            .send_audio_processing_request(req.track_id, &req.asset_id)
             .await
             .map_err(|e| {
                 Status::internal(format!(
@@ -261,7 +261,7 @@ impl Music for MusicService {
         if let Err(e) = res {
             let _ = self
                 .catalog_db
-                .update_upload_status(req.music_id, "upload_failed")
+                .update_upload_status(req.track_id, "upload_failed")
                 .await;
             return Err(e);
         }
@@ -271,55 +271,55 @@ impl Music for MusicService {
 
     async fn check_owner(
         &self,
-        req: Request<CheckMusicOwnerReq>,
+        req: Request<CheckTrackOwnerReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        match self.catalog_db.check_owner(req.music_id, req.user_id).await {
+        match self.catalog_db.check_owner(req.track_id, req.user_id).await {
             Ok(_) => Ok(Response::new(Empty {})),
             Err(_) => Err(Status::unauthenticated("not authenticated")),
         }
     }
 
-    async fn get_user_music(
+    async fn get_user_tracks(
         &self,
-        req: Request<GetUserMusicReq>,
-    ) -> Result<Response<BasicMusicPage>, Status> {
+        req: Request<GetUserTracksReq>,
+    ) -> Result<Response<BasicTrackPage>, Status> {
         let req = req.into_inner();
 
-        let (music, total_pages) = match self
+        let (tracks, total_pages) = match self
             .catalog_db
-            .get_user_music(req.user_id, req.page_number, req.requester_id)
+            .get_user_tracks(req.user_id, req.page_number, req.requester_id)
             .await
         {
             Ok(v) => v,
-            Err(_) => return Err(Status::internal("failed to get user music")),
+            Err(_) => return Err(Status::internal("failed to get user tracks")),
         };
 
-        Ok(Response::new(BasicMusicPage {
-            music: music
+        Ok(Response::new(BasicTrackPage {
+            tracks: tracks
                 .into_iter()
-                .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
+                .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
             total_pages,
         }))
     }
 
-    async fn get_basic_music(
+    async fn get_basic_tracks(
         &self,
-        req: Request<GetBasicMusicReq>,
-    ) -> Result<Response<BasicMusicListData>, Status> {
+        req: Request<GetBasicTracksReq>,
+    ) -> Result<Response<BasicTracksData>, Status> {
         let req = req.into_inner();
 
-        let music = self
+        let tracks = self
             .catalog_db
-            .get_basic_music(&req.music_ids, req.requester_id)
+            .get_basic_tracks(&req.track_ids, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get music"))?
+            .map_err(|_| Status::internal("failed to get tracks"))?
             .into_iter()
-            .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
+            .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
             .collect();
 
-        Ok(Response::new(BasicMusicListData { music }))
+        Ok(Response::new(BasicTracksData { tracks }))
     }
 }

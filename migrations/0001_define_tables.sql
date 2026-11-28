@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS music (
+CREATE TABLE IF NOT EXISTS tracks (
     id BIGSERIAL PRIMARY KEY,
     title TEXT NOT NULL,
     description TEXT,
@@ -12,8 +12,8 @@ CREATE TABLE IF NOT EXISTS music (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_music_uploader
-ON music (uploader_id);
+CREATE INDEX idx_tracks_uploader
+ON tracks (uploader_id);
 
 CREATE TABLE IF NOT EXISTS categories (
     id BIGSERIAL PRIMARY KEY,
@@ -32,21 +32,21 @@ INSERT INTO categories (name) VALUES
     ('Jazz'),
     ('Disco');
 
-CREATE TABLE IF NOT EXISTS music_categories (
-    music_id BIGINT REFERENCES music (id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS track_categories (
+    track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
     category_id BIGINT REFERENCES categories (id) ON DELETE CASCADE,
-    UNIQUE (music_id, category_id)
+    UNIQUE (track_id, category_id)
 );
 
-CREATE TABLE IF NOT EXISTS music_likes (
+CREATE TABLE IF NOT EXISTS track_likes (
     user_id BIGINT NOT NULL,
-    music_id BIGINT REFERENCES music (id) ON DELETE CASCADE,
+    track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    UNIQUE (user_id, music_id)
+    UNIQUE (user_id, track_id)
 );
 
-CREATE INDEX idx_music_likes
-ON music_likes (music_id, created_at);
+CREATE INDEX idx_track_likes
+ON track_likes (track_id, created_at);
 
 CREATE TABLE IF NOT EXISTS playlists (
     id BIGSERIAL PRIMARY KEY,
@@ -63,9 +63,9 @@ CREATE TABLE IF NOT EXISTS playlist_likes (
 CREATE INDEX idx_playlist_likes
 ON playlist_likes (user_id, playlist_id);
 
-CREATE TABLE IF NOT EXISTS playlist_music (
+CREATE TABLE IF NOT EXISTS playlist_tracks (
     id BIGSERIAL PRIMARY KEY,
     playlist_id BIGINT REFERENCES playlists (id) ON DELETE CASCADE,
-    music_id BIGINT REFERENCES music (id) ON DELETE CASCADE,
-    UNIQUE (playlist_id, music_id)
+    track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
+    UNIQUE (playlist_id, track_id)
 );

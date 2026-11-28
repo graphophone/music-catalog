@@ -4,8 +4,8 @@ use crate::config::Config;
 
 pub mod categories;
 pub mod likes;
-pub mod music;
 pub mod playlists;
+pub mod tracks;
 
 #[derive(Clone)]
 pub struct CatalogDb {

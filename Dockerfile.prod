@@ -15,10 +15,10 @@ RUN cargo build --release
 FROM alpine:3.23
 RUN apk add ca-certificates
 
-COPY --from=build /app/target/release/music-catalog .
+COPY --from=build /app/target/release/catalog .
 COPY migrations migrations
 COPY config config
 
 EXPOSE 8080
 
-CMD ["./music-catalog"]
+CMD ["./catalog"]

@@ -5,27 +5,27 @@ package catalog;
 import "catalog_types.proto";
 
 service Likes {
-    rpc ToggleMusicLike(ToggleMusicLikeReq) returns (MusicLikeData);
-    rpc GetUserLikedMusic(GetUserLikedMusicReq) returns (LikedMusicPage);
+    rpc ToggleTrackLike(ToggleTrackLikeReq) returns (TrackLikeData);
+    rpc GetUserLikedTracks(GetUserLikedTracksReq) returns (LikedTrackPage);
 }
 
-message ToggleMusicLikeReq {
+message ToggleTrackLikeReq {
     int64 user_id = 1;
-    int64 music_id = 2;
+    int64 track_id = 2;
 }
 
-message MusicLikeData {
+message TrackLikeData {
     bool is_liked = 1;
 }
 
-message GetUserLikedMusicReq {
+message GetUserLikedTracksReq {
     int64 user_id = 1;
     int32 page_number = 2;
     int32 page_size = 3;
     optional int64 requester_id = 4;
 }
 
-message LikedMusicPage {
-    repeated BasicMusicData music = 1;
+message LikedTrackPage {
+    repeated BasicTrackData tracks = 1;
     int64 total_count = 2;
 }

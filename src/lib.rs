@@ -9,12 +9,12 @@ use crate::{
     database::CatalogDb,
     proto::{
         audio_processing_server::AudioProcessingServer, categories_server::CategoriesServer,
-        likes_server::LikesServer, music_server::MusicServer, playlists_server::PlaylistsServer,
+        likes_server::LikesServer, playlists_server::PlaylistsServer, tracks_server::TracksServer,
     },
     services::{
         audio_processing_service::AudioProcessingService, categories_service::CategoriesService,
-        likes_service::LikesService, music_service::MusicService,
-        playlists_service::PlaylistsService,
+        likes_service::LikesService, playlists_service::PlaylistsService,
+        tracks_service::TracksService,
     },
 };
 
@@ -44,7 +44,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     );
 
     let addr: SocketAddr = "0.0.0.0:8080".parse()?;
-    let music_service = MusicService::build(
+    let tracks_service = TracksService::build(
         Arc::clone(&catalog_db),
         Arc::clone(&thumbnail_storage),
         Arc::clone(&raw_audio_storage),
@@ -59,16 +59,16 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     let audio_processing_service =
         AudioProcessingService::new(Arc::clone(&catalog_db), Arc::clone(&raw_audio_storage));
 
-    println!("serving music catalog grpc api: {}", &addr);
+    println!("serving catalog grpc api: {}", &addr);
     Server::builder()
         .layer(TraceLayer::new_for_grpc())
-        .add_service(MusicServer::new(music_service))
+        .add_service(TracksServer::new(tracks_service))
         .add_service(CategoriesServer::new(categories_service))
         .add_service(LikesServer::new(likes_service))
         .add_service(AudioProcessingServer::new(audio_processing_service))
         .add_service(PlaylistsServer::new(playlists_service))
         .serve(addr)
         .await?;
-    println!("music catalog server is down");
+    println!("catalog server is down");
     Ok(())
 }

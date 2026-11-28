@@ -13,7 +13,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - postgres-music-db
+      - postgres-catalog-db
     volumes:
       - ./servers.json:/pgadmin4/servers.json
 

@@ -6,9 +6,9 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
     proto::{
-        BasicMusicData, BasicPlaylistData, BasicPlaylistPage, CheckPlaylistOwnerReq,
-        CreatePlaylistReq, Empty, GetPlaylistMusicReq, GetUserPlaylistsReq, PlaylistId,
-        PlaylistMembershipData, PlaylistMusicPage, TogglePlaylistMusicReq, UpdatePlaylistReq,
+        BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
+        CreatePlaylistReq, Empty, GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistId,
+        PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
         playlists_server::Playlists,
     },
 };
@@ -119,38 +119,38 @@ impl Playlists for PlaylistsService {
         Ok(Response::new(BasicPlaylistPage { playlists }))
     }
 
-    async fn get_playlist_music(
+    async fn get_playlist_tracks(
         &self,
-        req: Request<GetPlaylistMusicReq>,
-    ) -> Result<Response<PlaylistMusicPage>, Status> {
+        req: Request<GetPlaylistTracksReq>,
+    ) -> Result<Response<PlaylistTrackPage>, Status> {
         let req = req.into_inner();
 
-        let (music, last_id) = self
+        let (tracks, last_id) = self
             .catalog_db
-            .get_playlist_music(req.playlist_id, req.last_id, req.requester_id)
+            .get_playlist_tracks(req.playlist_id, req.last_id, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get playlist music"))?;
+            .map_err(|_| Status::internal("failed to get playlist tracks"))?;
 
-        Ok(Response::new(PlaylistMusicPage {
-            music: music
+        Ok(Response::new(PlaylistTrackPage {
+            tracks: tracks
                 .into_iter()
-                .map(|v| BasicMusicData::from_db(v, &self.thumbnail_storage))
+                .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
             last_id,
         }))
     }
 
-    async fn toggle_playlist_music(
+    async fn toggle_playlist_track(
         &self,
-        req: Request<TogglePlaylistMusicReq>,
+        req: Request<TogglePlaylistTrackReq>,
     ) -> Result<Response<PlaylistMembershipData>, Status> {
         let req = req.into_inner();
 
         let is_added = self
             .catalog_db
-            .toggle_playlist_music(req.playlist_id, req.music_id)
+            .toggle_playlist_track(req.playlist_id, req.track_id)
             .await
-            .map_err(|_| Status::internal("failed to toggle playlist music"))?;
+            .map_err(|_| Status::internal("failed to toggle playlist track"))?;
 
         Ok(Response::new(PlaylistMembershipData { is_added }))
     }

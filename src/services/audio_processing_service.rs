@@ -6,10 +6,10 @@ use crate::{
     asset_storage::AssetStorage,
     database::{
         CatalogDb,
-        music::{LinkAudioData, MusicDb},
+        tracks::{LinkAudioData, TracksDb},
     },
     proto::{
-        Empty, MusicId, NotifyAudioProcessingFinishedReq, audio_processing_server::AudioProcessing,
+        Empty, NotifyAudioProcessingFinishedReq, TrackId, audio_processing_server::AudioProcessing,
     },
 };
 
@@ -31,12 +31,12 @@ impl AudioProcessingService {
 impl AudioProcessing for AudioProcessingService {
     async fn notify_audio_processing_failed(
         &self,
-        req: Request<MusicId>,
+        req: Request<TrackId>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
         self.catalog_db
-            .update_upload_status(req.music_id, "upload_failed")
+            .update_upload_status(req.track_id, "upload_failed")
             .await
             .map_err(|_| Status::internal("fail"))?;
 
@@ -45,12 +45,12 @@ impl AudioProcessing for AudioProcessingService {
 
     async fn notify_audio_processing_started(
         &self,
-        req: Request<MusicId>,
+        req: Request<TrackId>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
         self.catalog_db
-            .update_upload_status(req.music_id, "processing_started")
+            .update_upload_status(req.track_id, "processing_started")
             .await
             .map_err(|_| Status::internal("fail"))?;
 
@@ -65,8 +65,8 @@ impl AudioProcessing for AudioProcessingService {
 
         let raw_audio_id = self
             .catalog_db
-            .link_music_audio(
-                req.music_id,
+            .link_track_audio(
+                req.track_id,
                 &LinkAudioData {
                     audio_id: req.hls_id,
                     duration_seconds: req.duration_seconds,

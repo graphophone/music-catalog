@@ -4,8 +4,8 @@ package catalog;
 
 message Empty {}
 
-message MusicId {
-    int64 music_id = 1;
+message TrackId {
+    int64 track_id = 1;
 }
 
 message CategoryData {
@@ -13,7 +13,7 @@ message CategoryData {
     string name = 2;
 }
 
-message BasicMusicData {
+message BasicTrackData {
     int64 id = 1;
     string title = 2;
     optional string thumbnail_url = 3;
@@ -25,7 +25,7 @@ message BasicMusicData {
     int64 uploader_id = 9;
 }
 
-message FullMusicData {
+message FullTrackData {
     int64 id = 1;
     string title = 2;
     optional string description = 3;

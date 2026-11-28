@@ -2,8 +2,8 @@
 host = "postgres"
 port = 5432
 user = "user"
-password = "pg-music-db"
-database = "music-db"
+password = "pg-catalog-db"
+database = "catalog-db"
 
 [rustfs]
 access_key = "rustfsadmin"
