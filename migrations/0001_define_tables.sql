@@ -72,3 +72,12 @@ CREATE TABLE IF NOT EXISTS playlist_tracks (
     track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
     UNIQUE (playlist_id, track_id)
 );
+
+CREATE TABLE IF NOT EXISTS listening_history (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_listening_history
+ON listening_history (user_id, track_id);

@@ -326,4 +326,25 @@ impl Tracks for TracksService {
 
         Ok(Response::new(BasicTracksData { tracks }))
     }
+
+    async fn get_listening_history(
+        &self,
+        req: Request<GetListeningHistoryReq>,
+    ) -> Result<Response<BasicTrackPage>, Status> {
+        let req = req.into_inner();
+
+        let tracks = self
+            .catalog_db
+            .get_listening_history(req.user_id, req.last_id, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get listening history"))?;
+        let last_id = tracks.last().map(|v| v.history_id).unwrap_or(i64::MIN);
+
+        let tracks = tracks
+            .into_iter()
+            .map(|v| BasicTrackData::from_db(v.track, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicTrackPage { last_id, tracks }))
+    }
 }

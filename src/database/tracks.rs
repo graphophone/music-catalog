@@ -47,6 +47,12 @@ pub trait TracksDb {
         ids: &[i64],
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicTrackData>>;
+    async fn get_listening_history(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<ListeningHistoryData>>;
 }
 
 impl TracksDb for CatalogDb {
@@ -305,6 +311,7 @@ impl TracksDb for CatalogDb {
             r"
             UPDATE tracks SET play_count = play_count + 1
             WHERE id = $1
+                  AND upload_status = 'uploaded'
                   AND (uploader_id = $2 OR is_visible)
             RETURNING audio_id;",
             track_id,
@@ -313,10 +320,24 @@ impl TracksDb for CatalogDb {
         .fetch_one(&self.pool)
         .await?;
 
-        match audio_id {
-            Some(v) => Ok(v),
-            None => Err(sqlx::Error::RowNotFound),
+        let audio_id = match audio_id {
+            Some(v) => v,
+            None => return Err(sqlx::Error::RowNotFound),
+        };
+
+        if let Some(requester_id) = requester_id {
+            let _ = sqlx::query!(
+                r"
+                INSERT INTO listening_history (user_id, track_id)
+                VALUES ($1, $2);",
+                requester_id,
+                track_id,
+            )
+            .execute(&self.pool)
+            .await;
         }
+
+        Ok(audio_id)
     }
 
     async fn update_upload_status(
@@ -375,6 +396,64 @@ impl TracksDb for CatalogDb {
         .await?;
         Ok(())
     }
+
+    async fn get_listening_history(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<ListeningHistoryData>> {
+        let records = sqlx::query!(
+            r#"
+            SELECT
+                LH.id history_id,
+                T.id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id,
+                T.is_visible
+            FROM tracks T
+            LEFT JOIN track_likes TL
+            ON T.id = TL.track_id
+            LEFT JOIN listening_history LH
+            ON LH.track_id = T.id
+            WHERE
+                LH.user_id = $1 AND LH.id < $2
+                AND (T.uploader_id = $3 OR T.is_visible)
+            GROUP BY T.id, LH.id
+            ORDER BY LH.id DESC
+            LIMIT 10;"#,
+            user_id,
+            last_id.unwrap_or(i64::MAX),
+            requester_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|v| ListeningHistoryData {
+                history_id: v.history_id,
+                track: BasicTrackData {
+                    id: v.id,
+                    title: v.title,
+                    thumbnail_id: v.thumbnail_id,
+                    duration_seconds: v.duration_seconds,
+                    play_count: v.play_count,
+                    like_count: v.like_count,
+                    is_liked: v.is_liked,
+                    upload_status: v.upload_status,
+                    uploader_id: v.uploader_id,
+                    is_visible: v.is_visible,
+                },
+            })
+            .collect())
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -431,4 +510,9 @@ pub struct UpdateTrackData {
 pub struct LinkAudioData {
     pub audio_id: String,
     pub duration_seconds: i64,
+}
+
+pub struct ListeningHistoryData {
+    pub history_id: i64,
+    pub track: BasicTrackData,
 }
