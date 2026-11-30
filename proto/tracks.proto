@@ -15,7 +15,7 @@ service Tracks {
     rpc UploadTrackAudio(UploadAssetReq) returns (UploadAssetData);
     rpc NotifyUploadTrackAudio(NotifyUploadAssetReq) returns (Empty);
     rpc DeleteTrack(TrackId) returns (Empty);
-    rpc RequestTrackPlay(TrackId) returns (TrackPlayData);
+    rpc RequestTrackPlay(TrackPlayReq) returns (TrackPlayData);
 
     rpc GetUserTracks(GetUserTracksReq) returns (BasicTrackPage);
     rpc GetBasicTracks(GetBasicTracksReq) returns (BasicTracksData);
@@ -32,13 +32,13 @@ message BasicTracksData {
 
 message GetUserTracksReq {
     int64 user_id = 1;
-    int32 page_number = 2;
+    optional int64 last_id = 2;
     optional int64 requester_id = 3;
 }
 
 message BasicTrackPage {
+    int64 last_id = 2;
     repeated BasicTrackData tracks = 1;
-    int64 total_pages = 2;
 }
 
 message CheckTrackOwnerReq {
@@ -50,6 +50,7 @@ message CreateTrackReq {
     string title = 1;
     optional string description = 2;
     int64 uploader_id = 3;
+    bool is_visible = 5;
     repeated int64 categories_ids = 4;
 }
 
@@ -58,6 +59,7 @@ message UpdateTrackReq {
     string title = 2;
     optional string description = 3;
     repeated int64 categories_ids = 4;
+    bool is_visible = 5;
 }
 
 message UploadAssetReq {
@@ -86,4 +88,9 @@ message GetFullTrackReq {
 
 message TrackPlayData {
     string hls_master_url = 1;
+}
+
+message TrackPlayReq {
+    int64 track_id = 1;
+    optional int64 requester_id = 2;
 }

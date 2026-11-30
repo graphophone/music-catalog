@@ -71,6 +71,7 @@ impl Tracks for TracksService {
             title: req.title,
             description: req.description,
             uploader_id: req.uploader_id,
+            is_visible: req.is_visible,
             categories_ids: req.categories_ids,
         };
 
@@ -87,6 +88,7 @@ impl Tracks for TracksService {
             title: req.title,
             description: req.description,
             categories_ids: req.categories_ids,
+            is_visible: req.is_visible,
         };
 
         match self.catalog_db.update_track(req.track_id, &data).await {
@@ -199,11 +201,15 @@ impl Tracks for TracksService {
 
     async fn request_track_play(
         &self,
-        req: Request<TrackId>,
+        req: Request<TrackPlayReq>,
     ) -> Result<Response<TrackPlayData>, Status> {
         let req = req.into_inner();
 
-        let hls_id = match self.catalog_db.register_play(req.track_id).await {
+        let hls_id = match self
+            .catalog_db
+            .register_play(req.track_id, req.requester_id)
+            .await
+        {
             Ok(v) => v,
             Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
             Err(e) => return Err(Status::from_error(Box::new(e))),
@@ -287,21 +293,19 @@ impl Tracks for TracksService {
     ) -> Result<Response<BasicTrackPage>, Status> {
         let req = req.into_inner();
 
-        let (tracks, total_pages) = match self
+        let tracks = self
             .catalog_db
-            .get_user_tracks(req.user_id, req.page_number, req.requester_id)
+            .get_user_tracks(req.user_id, req.last_id, req.requester_id)
             .await
-        {
-            Ok(v) => v,
-            Err(_) => return Err(Status::internal("failed to get user tracks")),
-        };
+            .map_err(|_| Status::internal("failed to get user tracks"))?;
+        let last_id = tracks.last().map(|v| v.id).unwrap_or(i64::MIN);
 
         Ok(Response::new(BasicTrackPage {
             tracks: tracks
                 .into_iter()
                 .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
-            total_pages,
+            last_id,
         }))
     }
 

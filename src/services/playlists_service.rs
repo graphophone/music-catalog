@@ -7,9 +7,9 @@ use crate::{
     database::{CatalogDb, playlists::PlaylistsDb},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
-        CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistId,
-        PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
-        playlists_server::Playlists,
+        CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq,
+        PlaylistId, PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq,
+        UpdatePlaylistReq, playlists_server::Playlists,
     },
 };
 
@@ -37,7 +37,7 @@ impl Playlists for PlaylistsService {
 
         let playlist_id = self
             .catalog_db
-            .create_playlist(&req.name, req.uploader_id)
+            .create_playlist(&req.name, req.is_visible, req.uploader_id)
             .await
             .map_err(|_| Status::internal("failed to create playlist"))?;
 
@@ -94,7 +94,7 @@ impl Playlists for PlaylistsService {
         let req = req.into_inner();
 
         self.catalog_db
-            .update_playlist(req.playlist_id, &req.new_name)
+            .update_playlist(req.playlist_id, &req.new_name, req.is_visible)
             .await
             .map_err(|_| Status::internal("failed to update playlist"))?;
 
@@ -111,12 +111,16 @@ impl Playlists for PlaylistsService {
             .catalog_db
             .get_user_playlists(req.user_id, req.last_id, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get playlists for user"))?
-            .into_iter()
-            .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
-            .collect();
+            .map_err(|_| Status::internal("failed to get playlists for user"))?;
+        let last_id = playlists.last().map(|v| v.id).unwrap_or(i64::MIN);
 
-        Ok(Response::new(BasicPlaylistPage { playlists }))
+        Ok(Response::new(BasicPlaylistPage {
+            last_id,
+            playlists: playlists
+                .into_iter()
+                .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+                .collect(),
+        }))
     }
 
     async fn get_playlist_tracks(

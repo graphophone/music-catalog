@@ -25,18 +25,26 @@ impl LikesDb for CatalogDb {
     async fn toggle_track_like(&self, user_id: i64, track_id: i64) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar!(
             r#"
-            WITH deleted AS (
+            WITH visible AS (
+                SELECT 1
+                FROM tracks
+                WHERE id = $2 AND (uploader_id = $1 OR is_visible)
+            ), deleted AS (
                 DELETE FROM track_likes
-                WHERE user_id = $1 AND track_id = $2
+                WHERE user_id = $1
+                      AND track_id = $2
+                      AND EXISTS (SELECT 1 FROM visible)
                 RETURNING 1
             ), inserted AS (
                 INSERT INTO track_likes (user_id, track_id)
                 SELECT $1, $2
-                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                WHERE EXISTS (SELECT 1 FROM visible)
+                      AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT (track_id, user_id) DO NOTHING
                 RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!";"#,
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!"
+            FROM visible;"#,
             user_id,
             track_id
         )
@@ -62,7 +70,8 @@ impl LikesDb for CatalogDb {
                 COUNT(TL.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
-                T.uploader_id
+                T.uploader_id,
+                T.is_visible
             FROM track_likes UL
             JOIN tracks T
             ON UL.track_id = T.id
@@ -70,6 +79,7 @@ impl LikesDb for CatalogDb {
             ON TL.track_id = T.id
             WHERE UL.user_id = $1
                   AND UL.id < $2
+                  AND (T.uploader_id = $3 OR T.is_visible)
             GROUP BY T.id, UL.id
             ORDER BY UL.id DESC
             LIMIT 10;"#,
@@ -93,6 +103,7 @@ impl LikesDb for CatalogDb {
                 is_liked: item.is_liked,
                 upload_status: item.upload_status,
                 uploader_id: item.uploader_id,
+                is_visible: item.is_visible,
             })
             .collect();
         Ok((tracks, last_id))
@@ -105,18 +116,26 @@ impl LikesDb for CatalogDb {
     ) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar!(
             r#"
-            WITH deleted AS (
+            WITH visible AS (
+                SELECT 1
+                FROM playlists
+                WHERE id = $2 AND (uploader_id = $1 OR is_visible)
+            ), deleted AS (
                 DELETE FROM playlist_likes
-                WHERE user_id = $1 AND playlist_id = $2
+                WHERE user_id = $1
+                      AND playlist_id = $2
+                      AND EXISTS (SELECT 1 FROM visible)
                 RETURNING 1
             ), inserted AS (
                 INSERT INTO playlist_likes (user_id, playlist_id)
                 SELECT $1, $2
-                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                WHERE EXISTS (SELECT 1 FROM visible)
+                      AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT (playlist_id, user_id) DO NOTHING
                 RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!";"#,
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!"
+            FROM visible;"#,
             user_id,
             playlist_id
         )
@@ -137,12 +156,14 @@ impl LikesDb for CatalogDb {
                     UL.id user_like_id,
                     P.id,
                     P.name,
-                    P.uploader_id
+                    P.uploader_id,
+                    P.is_visible
                 FROM playlist_likes UL
                 JOIN playlists P
                 ON P.id = UL.playlist_id
                 WHERE UL.user_id = $1
                       AND UL.id < $2
+                      AND (P.uploader_id = $3 OR P.is_visible)
                 ORDER BY UL.id DESC
                 LIMIT 10
             ), stats AS (
@@ -154,7 +175,9 @@ impl LikesDb for CatalogDb {
                 LEFT JOIN playlist_tracks PT
                 ON PT.playlist_id = P.id
                 LEFT JOIN tracks T
-                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND (T.uploader_id = $3 OR T.is_visible)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -162,7 +185,9 @@ impl LikesDb for CatalogDb {
                 JOIN playlist_tracks PT
                 ON PT.playlist_id = P.id
                 JOIN tracks T
-                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND T.is_visible
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             ), likes AS (
@@ -184,7 +209,8 @@ impl LikesDb for CatalogDb {
                 S.total_duration_seconds "total_duration_seconds!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
-                TH.thumbnail_id "thumbnail_id?"
+                TH.thumbnail_id "thumbnail_id?",
+                P.is_visible
             FROM page P
             JOIN stats S
             ON S.id = P.id
@@ -212,6 +238,7 @@ impl LikesDb for CatalogDb {
                 total_duration_seconds: item.total_duration_seconds,
                 like_count: item.like_count,
                 is_liked: item.is_liked,
+                is_visible: item.is_visible,
             })
             .collect();
         Ok((playlists, last_id))

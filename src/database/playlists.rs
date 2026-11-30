@@ -6,10 +6,20 @@ pub trait PlaylistsDb {
         playlist_id: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<BasicPlaylistData>;
-    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64>;
+    async fn create_playlist(
+        &self,
+        name: &str,
+        is_visible: bool,
+        uploader_id: i64,
+    ) -> sqlx::Result<i64>;
     async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
     async fn check_owner(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
-    async fn update_playlist(&self, playlist_id: i64, new_name: &str) -> sqlx::Result<()>;
+    async fn update_playlist(
+        &self,
+        playlist_id: i64,
+        new_name: &str,
+        is_visible: bool,
+    ) -> sqlx::Result<()>;
     async fn get_user_playlists(
         &self,
         uploader_id: i64,
@@ -45,6 +55,7 @@ impl PlaylistsDb for CatalogDb {
                     ON PT.track_id = T.id
                     WHERE PT.playlist_id = P.id
                           AND T.upload_status = 'uploaded'
+                          AND T.is_visible
                           AND T.thumbnail_id IS NOT NULL
                     ORDER BY PT.id
                     LIMIT 1
@@ -60,13 +71,17 @@ impl PlaylistsDb for CatalogDb {
                     SELECT 1
                     FROM playlist_likes PL
                     WHERE PL.playlist_id = P.id AND PL.user_id = $2
-                ) "is_liked!"
+                ) "is_liked!",
+                P.is_visible
             FROM playlists P
             LEFT JOIN playlist_tracks PT
             ON PT.playlist_id = P.id
             LEFT JOIN tracks T
-            ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+            ON PT.track_id = T.id
+               AND T.upload_status = 'uploaded'
+               AND (T.uploader_id = $2 OR T.is_visible)
             WHERE P.id = $1
+                  AND (P.uploader_id = $2 OR P.is_visible)
             GROUP BY P.id;"#,
             playlist_id,
             requester_id,
@@ -75,13 +90,19 @@ impl PlaylistsDb for CatalogDb {
         .await
     }
 
-    async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64> {
+    async fn create_playlist(
+        &self,
+        name: &str,
+        is_visible: bool,
+        uploader_id: i64,
+    ) -> sqlx::Result<i64> {
         let id = sqlx::query_scalar!(
             r"
-            INSERT INTO playlists (name, uploader_id)
-            VALUES ($1, $2)
+            INSERT INTO playlists (name, is_visible, uploader_id)
+            VALUES ($1, $2, $3)
             RETURNING id;",
             name,
+            is_visible,
             uploader_id,
         )
         .fetch_one(&self.pool)
@@ -124,13 +145,19 @@ impl PlaylistsDb for CatalogDb {
         Ok(())
     }
 
-    async fn update_playlist(&self, playlist_id: i64, new_name: &str) -> sqlx::Result<()> {
+    async fn update_playlist(
+        &self,
+        playlist_id: i64,
+        new_name: &str,
+        is_visible: bool,
+    ) -> sqlx::Result<()> {
         sqlx::query!(
             r"
-            UPDATE playlists SET name = $2
+            UPDATE playlists SET name = $2, is_visible = $3
             WHERE id = $1;",
             playlist_id,
             new_name,
+            is_visible,
         )
         .execute(&self.pool)
         .await?;
@@ -151,10 +178,12 @@ impl PlaylistsDb for CatalogDb {
                 SELECT
                     P.id,
                     P.name,
-                    P.uploader_id
+                    P.uploader_id,
+                    P.is_visible
                 FROM playlists P
                 WHERE P.uploader_id = $1
                       AND P.id < $2
+                      AND (P.uploader_id = $3 OR P.is_visible)
                 ORDER BY P.id DESC
                 LIMIT 10
             ), stats AS (
@@ -166,7 +195,9 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN playlist_tracks PT
                 ON PT.playlist_id = P.id
                 LEFT JOIN tracks T
-                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND (T.uploader_id = $3 OR T.is_visible)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -174,7 +205,9 @@ impl PlaylistsDb for CatalogDb {
                 JOIN playlist_tracks PT
                 ON PT.playlist_id = P.id
                 JOIN tracks T
-                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND T.is_visible
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             ), likes AS (
@@ -195,7 +228,8 @@ impl PlaylistsDb for CatalogDb {
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
                 L.like_count "like_count!",
-                L.is_liked "is_liked!"
+                L.is_liked "is_liked!",
+                P.is_visible
             FROM page P
             JOIN stats S
             ON S.id = P.id
@@ -230,14 +264,19 @@ impl PlaylistsDb for CatalogDb {
                 COUNT(TL.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
-                T.uploader_id
-            FROM playlist_tracks PT
+                T.uploader_id,
+                T.is_visible
+            FROM playlists P
+            LEFT JOIN playlist_tracks PT
+            ON PT.playlist_id = P.id
             LEFT JOIN tracks T
             ON PT.track_id = T.id
             LEFT JOIN track_likes TL
             ON TL.track_id = T.id
-            WHERE PT.playlist_id = $1
-                AND PT.id > $2
+            WHERE P.id = $1
+                  AND (P.uploader_id = $3 OR P.is_visible)
+                  AND (T.uploader_id = $3 OR T.is_visible)
+                  AND PT.id > $2
             GROUP BY T.id, PT.id
             ORDER BY PT.id
             LIMIT 10;"#,
@@ -261,6 +300,7 @@ impl PlaylistsDb for CatalogDb {
                 is_liked: v.is_liked,
                 upload_status: v.upload_status,
                 uploader_id: v.uploader_id,
+                is_visible: v.is_visible,
             })
             .collect();
 
@@ -270,18 +310,29 @@ impl PlaylistsDb for CatalogDb {
     async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool> {
         sqlx::query_scalar!(
             r#"
-            WITH deleted AS (
+            WITH visible AS (
+                SELECT 1
+                FROM playlists P
+                JOIN tracks T
+                ON T.id = $2
+                WHERE P.id = $1
+                      AND (T.uploader_id = P.uploader_id OR T.is_visible)
+            ), deleted AS (
                 DELETE FROM playlist_tracks
-                WHERE playlist_id = $1 AND track_id = $2
+                WHERE playlist_id = $1
+                      AND track_id = $2
+                      AND EXISTS (SELECT 1 FROM visible)
                 RETURNING 1
             ), inserted AS (
                 INSERT INTO playlist_tracks (playlist_id, track_id)
                 SELECT $1, $2
-                WHERE NOT EXISTS (SELECT 1 FROM deleted)
+                WHERE EXISTS (SELECT 1 FROM visible)
+                      AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT DO NOTHING
                 RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_added!";"#,
+            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_added!"
+            FROM visible;"#,
             playlist_id,
             track_id,
         )
@@ -299,4 +350,5 @@ pub struct BasicPlaylistData {
     pub total_duration_seconds: i64,
     pub like_count: i64,
     pub is_liked: bool,
+    pub is_visible: bool,
 }

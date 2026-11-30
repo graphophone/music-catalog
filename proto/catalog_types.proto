@@ -22,6 +22,7 @@ message BasicPlaylistData {
     optional string thumbnail_url = 4;
     int64 like_count = 7;
     bool is_liked = 8;
+    bool is_visible = 10;
 }
 
 message BasicTrackData {
@@ -34,6 +35,7 @@ message BasicTrackData {
     bool is_liked = 7;
     string upload_status = 8;
     int64 uploader_id = 9;
+    bool is_visible = 10;
 }
 
 message FullTrackData {
@@ -49,4 +51,5 @@ message FullTrackData {
     string upload_status = 10;
     int64 created_at = 11;
     bool is_liked = 12;
+    bool is_visible = 13;
 }

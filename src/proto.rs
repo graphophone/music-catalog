@@ -28,6 +28,7 @@ impl BasicTrackData {
             is_liked: track.is_liked,
             upload_status: track.upload_status,
             uploader_id: track.uploader_id,
+            is_visible: track.is_visible,
         }
     }
 }
@@ -48,6 +49,7 @@ impl BasicPlaylistData {
             thumbnail_url: playlist
                 .thumbnail_id
                 .map(|v| thumbnail_storage.prepare_asset_url(&v)),
+            is_visible: playlist.is_visible,
         }
     }
 }
@@ -76,6 +78,7 @@ impl FullTrackData {
             upload_status: track.upload_status,
             created_at: track.created_at.unix_timestamp(),
             is_liked: track.is_liked,
+            is_visible: track.is_visible,
         }
     }
 }

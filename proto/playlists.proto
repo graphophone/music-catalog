@@ -18,11 +18,13 @@ service Playlists {
 message UpdatePlaylistReq {
     int64 playlist_id = 1;
     string new_name = 2;
+    bool is_visible = 3;
 }
 
 message CreatePlaylistReq {
     string name = 1;
     int64 uploader_id = 2;
+    bool is_visible = 3;
 }
 
 message GetPlaylistReq {
@@ -47,6 +49,7 @@ message GetUserPlaylistsReq {
 }
 
 message BasicPlaylistPage {
+    int64 last_id = 2;
     repeated BasicPlaylistData playlists = 1;
 }
 

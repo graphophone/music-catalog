@@ -25,7 +25,11 @@ pub trait TracksDb {
         track_id: i64,
         data: &LinkAudioData,
     ) -> Result<Option<String>, sqlx::Error>;
-    async fn register_play(&self, track_id: i64) -> Result<String, sqlx::Error>;
+    async fn register_play(
+        &self,
+        track_id: i64,
+        requester_id: Option<i64>,
+    ) -> Result<String, sqlx::Error>;
     async fn update_upload_status(
         &self,
         track_id: i64,
@@ -35,9 +39,9 @@ pub trait TracksDb {
     async fn get_user_tracks(
         &self,
         user_id: i64,
-        page_number: i32,
+        last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, i64), sqlx::Error>;
+    ) -> Result<Vec<BasicTrackData>, sqlx::Error>;
     async fn get_basic_tracks(
         &self,
         ids: &[i64],
@@ -63,11 +67,14 @@ impl TracksDb for CatalogDb {
                 COUNT(TL.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(TL.user_id = $2), FALSE) AS "is_liked!",
                 T.upload_status,
-                T.uploader_id
+                T.uploader_id,
+                T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
-            WHERE T.id IN (SELECT * FROM UNNEST($1::bigint[]))
+            WHERE
+                T.id IN (SELECT * FROM UNNEST($1::bigint[]))
+                AND (T.uploader_id = $2 OR T.is_visible)
             GROUP BY T.id;"#,
             ids,
             requester_id,
@@ -81,11 +88,9 @@ impl TracksDb for CatalogDb {
     async fn get_user_tracks(
         &self,
         user_id: i64,
-        page_number: i32,
+        last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, i64), sqlx::Error> {
-        let mut tx = self.pool.begin().await?;
-
+    ) -> Result<Vec<BasicTrackData>, sqlx::Error> {
         let entries = sqlx::query_as!(
             BasicTrackData,
             r#"
@@ -98,35 +103,25 @@ impl TracksDb for CatalogDb {
                 COUNT(TL.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
-                T.uploader_id
+                T.uploader_id,
+                T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
                 ON T.id = TL.track_id
-            WHERE T.uploader_id = $1
+            WHERE T.id < $2
+                  AND T.uploader_id = $1
+                  AND (T.uploader_id = $3 OR T.is_visible)
             GROUP BY T.id
-            ORDER BY T.created_at DESC
-            LIMIT 10 OFFSET $2;"#,
+            ORDER BY T.id DESC
+            LIMIT 10;"#,
             user_id,
-            (page_number as i64 - 1) * 10,
+            last_id.unwrap_or(i64::MAX),
             requester_id,
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(&self.pool)
         .await?;
 
-        let count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM tracks
-            WHERE uploader_id = $1;",
-            user_id
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-
-        let count = (count.unwrap_or(0) as f64 / 10.0).ceil() as i64;
-
-        tx.commit().await?;
-        Ok((entries, count))
+        Ok(entries)
     }
 
     async fn get_full_track(
@@ -149,11 +144,13 @@ impl TracksDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $2), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
-                T.created_at
+                T.created_at,
+                T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
                 ON T.id = TL.track_id
             WHERE T.id = $1
+                  AND (T.uploader_id = $2 OR T.is_visible)
             GROUP BY T.id;"#,
             track_id,
             requester_id,
@@ -179,6 +176,7 @@ impl TracksDb for CatalogDb {
             upload_status: track.upload_status,
             created_at: track.created_at,
             is_liked: track.is_liked,
+            is_visible: track.is_visible,
         };
         Ok(res)
     }
@@ -189,11 +187,12 @@ impl TracksDb for CatalogDb {
         let id: i64 = sqlx::query_scalar!(
             r"
             INSERT INTO tracks (
-                title, description, uploader_id
-            ) VALUES ($1, $2, $3)
+                title, description, is_visible, uploader_id
+            ) VALUES ($1, $2, $3, $4)
             RETURNING id;",
             &track.title,
             track.description,
+            track.is_visible,
             track.uploader_id,
         )
         .fetch_one(&mut *tx)
@@ -210,11 +209,15 @@ impl TracksDb for CatalogDb {
 
         let res = sqlx::query!(
             r"
-            UPDATE tracks SET title = $1, description = $2
-            WHERE id = $3;",
+            UPDATE tracks SET
+                title = $2,
+                description = $3, 
+                is_visible = $4 
+            WHERE id = $1;",
+            track_id,
             &data.title,
             data.description,
-            track_id,
+            data.is_visible,
         )
         .execute(&mut *tx)
         .await?;
@@ -293,13 +296,19 @@ impl TracksDb for CatalogDb {
         .await
     }
 
-    async fn register_play(&self, track_id: i64) -> Result<String, sqlx::Error> {
+    async fn register_play(
+        &self,
+        track_id: i64,
+        requester_id: Option<i64>,
+    ) -> Result<String, sqlx::Error> {
         let audio_id = sqlx::query_scalar!(
             r"
             UPDATE tracks SET play_count = play_count + 1
             WHERE id = $1
+                  AND (uploader_id = $2 OR is_visible)
             RETURNING audio_id;",
             track_id,
+            requester_id,
         )
         .fetch_one(&self.pool)
         .await?;
@@ -382,6 +391,7 @@ pub struct FullTrackData {
     pub categories: Vec<CategoryData>,
     pub upload_status: String,
     pub created_at: time::OffsetDateTime,
+    pub is_visible: bool,
 }
 
 pub struct BasicTrackData {
@@ -394,6 +404,7 @@ pub struct BasicTrackData {
     pub is_liked: bool,
     pub upload_status: String,
     pub uploader_id: i64,
+    pub is_visible: bool,
 }
 
 pub struct TrackAssetsData {
@@ -406,6 +417,7 @@ pub struct CreateTrackData {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
+    pub is_visible: bool,
     pub uploader_id: i64,
 }
 
@@ -413,6 +425,7 @@ pub struct UpdateTrackData {
     pub title: String,
     pub description: Option<String>,
     pub categories_ids: Vec<i64>,
+    pub is_visible: bool,
 }
 
 pub struct LinkAudioData {
