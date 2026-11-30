@@ -4,8 +4,8 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, likes::LikesDb},
     proto::{
-        BasicTrackData, GetUserLikedTracksReq, LikedTrackPage, ToggleTrackLikeReq, TrackLikeData,
-        likes_server::Likes,
+        BasicPlaylistData, BasicTrackData, GetUserLikedReq, LikeData, LikedPlaylistsPage,
+        LikedTracksPage, TogglePlaylistLikeReq, ToggleTrackLikeReq, likes_server::Likes,
     },
 };
 use tonic::{Request, Response, Status, async_trait};
@@ -29,42 +29,71 @@ impl Likes for LikesService {
     async fn toggle_track_like(
         &self,
         req: Request<ToggleTrackLikeReq>,
-    ) -> Result<Response<TrackLikeData>, Status> {
+    ) -> Result<Response<LikeData>, Status> {
         let req = req.into_inner();
         match self
             .catalog_db
             .toggle_track_like(req.user_id, req.track_id)
             .await
         {
-            Ok(is_liked) => Ok(Response::new(TrackLikeData { is_liked })),
+            Ok(is_liked) => Ok(Response::new(LikeData { is_liked })),
             Err(e) => Err(Status::from_error(Box::new(e))),
         }
     }
 
     async fn get_user_liked_tracks(
         &self,
-        req: Request<GetUserLikedTracksReq>,
-    ) -> Result<Response<LikedTrackPage>, Status> {
+        req: Request<GetUserLikedReq>,
+    ) -> Result<Response<LikedTracksPage>, Status> {
         let req = req.into_inner();
-        let liked_tracks = self.catalog_db.get_user_liked_tracks(
-            req.user_id,
-            req.page_number,
-            req.page_size,
-            req.requester_id,
-        );
-        let total_count = self.catalog_db.get_user_liked_tracks_count(req.user_id);
+        let (liked_tracks, last_id) = self
+            .catalog_db
+            .get_user_liked_tracks(req.user_id, req.last_id, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get user liked tracks"))?;
 
-        let (liked_tracks, total_count) = match tokio::try_join!(liked_tracks, total_count) {
-            Ok(v) => v,
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        };
-
-        Ok(Response::new(LikedTrackPage {
+        Ok(Response::new(LikedTracksPage {
             tracks: liked_tracks
                 .into_iter()
                 .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
-            total_count,
+            last_id,
+        }))
+    }
+
+    async fn toggle_playlist_like(
+        &self,
+        req: Request<TogglePlaylistLikeReq>,
+    ) -> Result<Response<LikeData>, Status> {
+        let req = req.into_inner();
+
+        let is_liked = self
+            .catalog_db
+            .toggle_playlist_like(req.user_id, req.playlist_id)
+            .await
+            .map_err(|_| Status::internal("failed to toggle playlist like"))?;
+
+        Ok(Response::new(LikeData { is_liked }))
+    }
+
+    async fn get_user_liked_playlists(
+        &self,
+        req: Request<GetUserLikedReq>,
+    ) -> Result<Response<LikedPlaylistsPage>, Status> {
+        let req = req.into_inner();
+
+        let (liked_playlists, last_id) = self
+            .catalog_db
+            .get_user_liked_playlists(req.user_id, req.last_id, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get user liked playlists"))?;
+
+        Ok(Response::new(LikedPlaylistsPage {
+            last_id,
+            playlists: liked_playlists
+                .into_iter()
+                .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+                .collect(),
         }))
     }
 }

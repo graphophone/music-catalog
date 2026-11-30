@@ -13,6 +13,17 @@ message CategoryData {
     string name = 2;
 }
 
+message BasicPlaylistData {
+    int64 id = 1;
+    string name = 2;
+    int64 tracks_count = 5;
+    int64 total_duration_seconds = 6;
+    int64 uploader_id = 3;
+    optional string thumbnail_url = 4;
+    int64 like_count = 7;
+    bool is_liked = 8;
+}
+
 message BasicTrackData {
     int64 id = 1;
     string title = 2;

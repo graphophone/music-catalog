@@ -358,8 +358,7 @@ impl TracksDb for CatalogDb {
             r"
             SELECT id
             FROM tracks
-            WHERE id = $1 AND uploader_id = $2;
-        ",
+            WHERE id = $1 AND uploader_id = $2;",
             track_id,
             uploader_id
         )

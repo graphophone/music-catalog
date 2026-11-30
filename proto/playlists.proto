@@ -5,7 +5,7 @@ package catalog;
 import "catalog_types.proto";
 
 service Playlists {
-    rpc GetBasicPlaylist(PlaylistId) returns (BasicPlaylistData);
+    rpc GetBasicPlaylist(GetPlaylistReq) returns (BasicPlaylistData);
     rpc CreatePlaylist(CreatePlaylistReq) returns (PlaylistId);
     rpc DeletePlaylist(PlaylistId) returns (Empty);
     rpc CheckOwner(CheckPlaylistOwnerReq) returns (Empty);
@@ -25,6 +25,11 @@ message CreatePlaylistReq {
     int64 uploader_id = 2;
 }
 
+message GetPlaylistReq {
+    int64 playlist_id = 1;
+    optional int64 requester_id = 2;
+}
+
 message PlaylistId {
     int64 playlist_id = 1;
 }
@@ -35,16 +40,10 @@ message GetPlaylistTracksReq {
     optional int64 requester_id = 3;
 }
 
-message BasicPlaylistData {
-    int64 id = 1;
-    string name = 2;
-    int64 uploader_id = 3;
-    optional string thumbnail_url = 4;
-}
-
 message GetUserPlaylistsReq {
     int64 user_id = 1;
     optional int64 last_id = 2;
+    optional int64 requester_id = 3;
 }
 
 message BasicPlaylistPage {
@@ -53,7 +52,7 @@ message BasicPlaylistPage {
 
 message PlaylistTrackPage {
     repeated BasicTrackData tracks = 1;
-    optional int64 last_id = 2;
+    int64 last_id = 2;
 }
 
 message CheckPlaylistOwnerReq {

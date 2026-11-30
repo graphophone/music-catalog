@@ -7,7 +7,7 @@ use crate::{
     database::{CatalogDb, playlists::PlaylistsDb},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
-        CreatePlaylistReq, Empty, GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistId,
+        CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistId,
         PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq, UpdatePlaylistReq,
         playlists_server::Playlists,
     },
@@ -46,13 +46,13 @@ impl Playlists for PlaylistsService {
 
     async fn get_basic_playlist(
         &self,
-        req: Request<PlaylistId>,
+        req: Request<GetPlaylistReq>,
     ) -> Result<Response<BasicPlaylistData>, Status> {
         let req = req.into_inner();
 
         let playlist = self
             .catalog_db
-            .get_basic_playlist(req.playlist_id)
+            .get_basic_playlist(req.playlist_id, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get playlist"))?;
 
@@ -109,7 +109,7 @@ impl Playlists for PlaylistsService {
 
         let playlists = self
             .catalog_db
-            .get_user_playlists(req.user_id, req.last_id)
+            .get_user_playlists(req.user_id, req.last_id, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get playlists for user"))?
             .into_iter()

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     audio_id TEXT,
     duration_seconds BIGINT,
     raw_audio_id TEXT,
+    is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
@@ -39,22 +40,24 @@ CREATE TABLE IF NOT EXISTS track_categories (
 );
 
 CREATE TABLE IF NOT EXISTS track_likes (
+    id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL,
     track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    UNIQUE (user_id, track_id)
+    UNIQUE (track_id, user_id)
 );
 
 CREATE INDEX idx_track_likes
-ON track_likes (track_id, created_at);
+ON track_likes (user_id, track_id);
 
 CREATE TABLE IF NOT EXISTS playlists (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
+    is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     uploader_id BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS playlist_likes (
+    id BIGSERIAL PRIMARY KEY,
     playlist_id BIGINT REFERENCES playlists (id) ON DELETE CASCADE,
     user_id BIGINT NOT NULL,
     UNIQUE (playlist_id, user_id)

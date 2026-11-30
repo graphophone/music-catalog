@@ -1,7 +1,11 @@
 use crate::database::{CatalogDb, tracks::BasicTrackData};
 
 pub trait PlaylistsDb {
-    async fn get_basic_playlist(&self, playlist_id: i64) -> sqlx::Result<BasicPlaylistData>;
+    async fn get_basic_playlist(
+        &self,
+        playlist_id: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<BasicPlaylistData>;
     async fn create_playlist(&self, name: &str, uploader_id: i64) -> sqlx::Result<i64>;
     async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
     async fn check_owner(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
@@ -10,21 +14,26 @@ pub trait PlaylistsDb {
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
+        requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>>;
     async fn get_playlist_tracks(
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)>;
+    ) -> sqlx::Result<(Vec<BasicTrackData>, i64)>;
     async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool>;
 }
 
 impl PlaylistsDb for CatalogDb {
-    async fn get_basic_playlist(&self, playlist_id: i64) -> sqlx::Result<BasicPlaylistData> {
+    async fn get_basic_playlist(
+        &self,
+        playlist_id: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<BasicPlaylistData> {
         sqlx::query_as!(
             BasicPlaylistData,
-            r"
+            r#"
             SELECT
                 P.id,
                 P.name,
@@ -34,14 +43,33 @@ impl PlaylistsDb for CatalogDb {
                     FROM playlist_tracks PT
                     JOIN tracks T
                     ON PT.track_id = T.id
-                    WHERE PT.playlist_id = $1
-                        AND T.thumbnail_id IS NOT NULL
+                    WHERE PT.playlist_id = P.id
+                          AND T.upload_status = 'uploaded'
+                          AND T.thumbnail_id IS NOT NULL
                     ORDER BY PT.id
                     LIMIT 1
-                ) thumbnail_id
+                ) thumbnail_id,
+                COUNT(T.id) "tracks_count!",
+                COALESCE(SUM(T.duration_seconds), 0)::bigint "total_duration_seconds!",
+                (
+                    SELECT COUNT(*)
+                    FROM playlist_likes PL
+                    WHERE PL.playlist_id = P.id
+                ) "like_count!",
+                EXISTS (
+                    SELECT 1
+                    FROM playlist_likes PL
+                    WHERE PL.playlist_id = P.id AND PL.user_id = $2
+                ) "is_liked!"
             FROM playlists P
-            WHERE id = $1;",
+            LEFT JOIN playlist_tracks PT
+            ON PT.playlist_id = P.id
+            LEFT JOIN tracks T
+            ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+            WHERE P.id = $1
+            GROUP BY P.id;"#,
             playlist_id,
+            requester_id,
         )
         .fetch_one(&self.pool)
         .await
@@ -114,40 +142,71 @@ impl PlaylistsDb for CatalogDb {
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
+        requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>> {
         sqlx::query_as!(
             BasicPlaylistData,
-            r"
-            WITH cte AS (
+            r#"
+            WITH page AS (
                 SELECT
                     P.id,
                     P.name,
                     P.uploader_id
                 FROM playlists P
-                WHERE P.uploader_id = $1 AND P.id < $2
+                WHERE P.uploader_id = $1
+                      AND P.id < $2
                 ORDER BY P.id DESC
                 LIMIT 10
-            ), thumbnails AS (
-                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
-                FROM cte P
+            ), stats AS (
+                SELECT
+                    P.id,
+                    COUNT(T.id) tracks_count,
+                    COALESCE(SUM(T.duration_seconds), 0)::bigint total_duration_seconds
+                FROM page P
                 LEFT JOIN playlist_tracks PT
                 ON PT.playlist_id = P.id
                 LEFT JOIN tracks T
-                ON PT.track_id = T.id
+                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
+                GROUP BY P.id
+            ), thumbnails AS (
+                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
+                FROM page P
+                JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                JOIN tracks T
+                ON PT.track_id = T.id AND T.upload_status = 'uploaded'
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
+            ), likes AS (
+                SELECT
+                    P.id,
+                    COUNT(PL.user_id) like_count,
+                    COALESCE(BOOL_OR(PL.user_id = $3), FALSE) is_liked
+                FROM page P
+                LEFT JOIN playlist_likes PL
+                ON PL.playlist_id = P.id
+                GROUP BY P.id
             )
             SELECT
-                P.id,
-                P.name,
-                P.uploader_id,
-                TH.thumbnail_id
-            FROM cte P
+                P.id "id!",
+                P.name "name!",
+                P.uploader_id "uploader_id!",
+                TH.thumbnail_id "thumbnail_id?",
+                S.tracks_count "tracks_count!",
+                S.total_duration_seconds "total_duration_seconds!",
+                L.like_count "like_count!",
+                L.is_liked "is_liked!"
+            FROM page P
+            JOIN stats S
+            ON S.id = P.id
+            JOIN likes L
+            ON L.id = P.id
             LEFT JOIN thumbnails TH
-            ON P.id = TH.id
-            ORDER BY P.id DESC;",
+            ON TH.id = P.id
+            ORDER BY P.id DESC;"#,
             uploader_id,
             last_id.unwrap_or(i64::MAX),
+            requester_id,
         )
         .fetch_all(&self.pool)
         .await
@@ -158,7 +217,7 @@ impl PlaylistsDb for CatalogDb {
         playlist_id: i64,
         last_id: Option<i64>,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)> {
+    ) -> sqlx::Result<(Vec<BasicTrackData>, i64)> {
         let rows = sqlx::query!(
             r#"
             SELECT
@@ -189,7 +248,7 @@ impl PlaylistsDb for CatalogDb {
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = rows.last().map(|v| v.playlist_track_id);
+        let last_id = rows.last().map(|v| v.playlist_track_id).unwrap_or(i64::MAX);
         let tracks = rows
             .into_iter()
             .map(|v| BasicTrackData {
@@ -236,4 +295,8 @@ pub struct BasicPlaylistData {
     pub name: String,
     pub uploader_id: i64,
     pub thumbnail_id: Option<String>,
+    pub tracks_count: i64,
+    pub total_duration_seconds: i64,
+    pub like_count: i64,
+    pub is_liked: bool,
 }

@@ -32,6 +32,26 @@ impl BasicTrackData {
     }
 }
 
+impl BasicPlaylistData {
+    pub fn from_db(
+        playlist: database::playlists::BasicPlaylistData,
+        thumbnail_storage: &AssetStorage,
+    ) -> Self {
+        BasicPlaylistData {
+            id: playlist.id,
+            name: playlist.name,
+            tracks_count: playlist.tracks_count,
+            total_duration_seconds: playlist.total_duration_seconds,
+            like_count: playlist.like_count,
+            is_liked: playlist.is_liked,
+            uploader_id: playlist.uploader_id,
+            thumbnail_url: playlist
+                .thumbnail_id
+                .map(|v| thumbnail_storage.prepare_asset_url(&v)),
+        }
+    }
+}
+
 impl FullTrackData {
     pub fn from_db(
         track: database::tracks::FullTrackData,
@@ -56,22 +76,6 @@ impl FullTrackData {
             upload_status: track.upload_status,
             created_at: track.created_at.unix_timestamp(),
             is_liked: track.is_liked,
-        }
-    }
-}
-
-impl BasicPlaylistData {
-    pub fn from_db(
-        playlist: database::playlists::BasicPlaylistData,
-        thumbnail_storage: &AssetStorage,
-    ) -> Self {
-        BasicPlaylistData {
-            id: playlist.id,
-            name: playlist.name,
-            uploader_id: playlist.uploader_id,
-            thumbnail_url: playlist
-                .thumbnail_id
-                .map(|v| thumbnail_storage.prepare_asset_url(&v)),
         }
     }
 }
