@@ -82,3 +82,20 @@ impl FullTrackData {
         }
     }
 }
+
+impl PlaylistForTrackData {
+    pub fn from_db(
+        playlist: database::playlists::PlaylistForTrackData,
+        thumbnail_storage: &AssetStorage,
+    ) -> Self {
+        PlaylistForTrackData {
+            id: playlist.id,
+            name: playlist.name,
+            thumbnail_url: playlist
+                .thumbnail_id
+                .map(|v| thumbnail_storage.prepare_asset_url(&v)),
+            is_visible: playlist.is_visible,
+            is_added: playlist.is_added,
+        }
+    }
+}

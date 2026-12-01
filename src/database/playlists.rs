@@ -1,3 +1,5 @@
+use serde::Deserialize;
+
 use crate::database::{CatalogDb, tracks::BasicTrackData};
 
 pub trait PlaylistsDb {
@@ -32,6 +34,12 @@ pub trait PlaylistsDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<(Vec<BasicTrackData>, i64)>;
+    async fn get_playlists_for_track(
+        &self,
+        track_id: i64,
+        search_token: &str,
+        user_id: i64,
+    ) -> sqlx::Result<Vec<PlaylistForTrackData>>;
     async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool>;
 }
 
@@ -339,6 +347,60 @@ impl PlaylistsDb for CatalogDb {
         .fetch_one(&self.pool)
         .await
     }
+
+    async fn get_playlists_for_track(
+        &self,
+        track_id: i64,
+        search_token: &str,
+        user_id: i64,
+    ) -> sqlx::Result<Vec<PlaylistForTrackData>> {
+        sqlx::query_as!(
+            PlaylistForTrackData,
+            r#"
+            WITH cte AS (
+                SELECT
+                    P.id,
+                    P.name,
+                    P.is_visible,
+                    (SELECT EXISTS (
+                        SELECT 1
+                        FROM playlist_tracks PT
+                        WHERE PT.playlist_id = P.id AND PT.track_id = $1)
+                    ) is_added
+                FROM playlists P
+                WHERE P.uploader_id = $3
+                ORDER BY similarity(P.name, $2) DESC
+                LIMIT 10
+            ), thumbnails AS (
+                SELECT
+                    DISTINCT ON (P.id) P.id,
+                    T.thumbnail_id
+                FROM cte P
+                LEFT JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                LEFT JOIN tracks T
+                ON PT.track_id = T.id
+                WHERE T.thumbnail_id IS NOT NULL
+                      AND T.is_visible
+                      AND T.upload_status = 'uploaded'
+                ORDER BY P.id, PT.id DESC
+            )
+            SELECT
+                P.id,
+                P.name,
+                P.is_visible,
+                P.is_added "is_added!",
+                PT.thumbnail_id
+            FROM cte P
+            LEFT JOIN thumbnails PT
+            ON P.id = PT.id;"#,
+            track_id,
+            search_token,
+            user_id,
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
 }
 
 pub struct BasicPlaylistData {
@@ -351,4 +413,13 @@ pub struct BasicPlaylistData {
     pub like_count: i64,
     pub is_liked: bool,
     pub is_visible: bool,
+}
+
+#[derive(Deserialize)]
+pub struct PlaylistForTrackData {
+    pub id: i64,
+    pub name: String,
+    pub is_visible: bool,
+    pub is_added: bool,
+    pub thumbnail_id: Option<String>,
 }

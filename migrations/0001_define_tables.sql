@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 CREATE TABLE IF NOT EXISTS tracks (
     id BIGSERIAL PRIMARY KEY,
     title TEXT NOT NULL,
@@ -15,6 +17,9 @@ CREATE TABLE IF NOT EXISTS tracks (
 
 CREATE INDEX idx_tracks_uploader
 ON tracks (uploader_id);
+
+CREATE INDEX idx_tracks_title_trgm
+ON tracks USING GIN (title gin_trgm_ops);
 
 CREATE TABLE IF NOT EXISTS categories (
     id BIGSERIAL PRIMARY KEY,
@@ -55,6 +60,9 @@ CREATE TABLE IF NOT EXISTS playlists (
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     uploader_id BIGINT NOT NULL
 );
+
+CREATE INDEX idx_playlists_name_trgm
+ON playlists USING GIN (name gin_trgm_ops);
 
 CREATE TABLE IF NOT EXISTS playlist_likes (
     id BIGSERIAL PRIMARY KEY,

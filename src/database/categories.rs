@@ -68,7 +68,8 @@ impl CategoriesDb for CatalogDb {
         let offset = (page_number - 1) * page_size;
         let categories = sqlx::query_as!(
             CategoryData,
-            r"SELECT *
+            r"
+            SELECT *
             FROM categories
             WHERE name ILIKE CONCAT('%', $1::text, '%')
             ORDER BY id

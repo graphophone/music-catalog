@@ -13,6 +13,17 @@ service Playlists {
     rpc GetUserPlaylists(GetUserPlaylistsReq) returns (BasicPlaylistPage);
     rpc GetPlaylistTracks(GetPlaylistTracksReq) returns (PlaylistTrackPage);
     rpc TogglePlaylistTrack(TogglePlaylistTrackReq) returns (PlaylistMembershipData);
+    rpc GetPlaylistsForTrack(PlaylistsForTrackReq) returns (PlaylistsForTrackPage);
+}
+
+message PlaylistsForTrackReq {
+    int64 track_id = 1;
+    int64 user_id = 2;
+    string search_token = 3;
+}
+
+message PlaylistsForTrackPage {
+    repeated PlaylistForTrackData playlists = 1;
 }
 
 message UpdatePlaylistReq {
@@ -70,4 +81,12 @@ message TogglePlaylistTrackReq {
 
 message PlaylistMembershipData {
     bool is_added = 1;
+}
+
+message PlaylistForTrackData {
+    int64 id = 1;
+    string name = 2;
+    optional string thumbnail_url = 3;
+    bool is_visible = 4;
+    bool is_added = 5;
 }

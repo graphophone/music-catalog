@@ -8,8 +8,9 @@ use crate::{
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
         CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq,
-        PlaylistId, PlaylistMembershipData, PlaylistTrackPage, TogglePlaylistTrackReq,
-        UpdatePlaylistReq, playlists_server::Playlists,
+        PlaylistForTrackData, PlaylistId, PlaylistMembershipData, PlaylistTrackPage,
+        PlaylistsForTrackPage, PlaylistsForTrackReq, TogglePlaylistTrackReq, UpdatePlaylistReq,
+        playlists_server::Playlists,
     },
 };
 
@@ -157,5 +158,23 @@ impl Playlists for PlaylistsService {
             .map_err(|_| Status::internal("failed to toggle playlist track"))?;
 
         Ok(Response::new(PlaylistMembershipData { is_added }))
+    }
+
+    async fn get_playlists_for_track(
+        &self,
+        req: Request<PlaylistsForTrackReq>,
+    ) -> Result<Response<PlaylistsForTrackPage>, Status> {
+        let req = req.into_inner();
+
+        let playlists = self
+            .catalog_db
+            .get_playlists_for_track(req.track_id, &req.search_token, req.user_id)
+            .await
+            .map_err(|_| Status::internal("failed to get playlists for tracks"))?
+            .into_iter()
+            .map(|v| PlaylistForTrackData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(PlaylistsForTrackPage { playlists }))
     }
 }
