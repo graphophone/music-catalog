@@ -41,6 +41,13 @@ pub trait PlaylistsDb {
         user_id: i64,
     ) -> sqlx::Result<Vec<PlaylistForTrackData>>;
     async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool>;
+    async fn search_playlists(
+        &self,
+        search_token: &str,
+        limit: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<PlaylistSearchData>>;
 }
 
 impl PlaylistsDb for CatalogDb {
@@ -401,6 +408,120 @@ impl PlaylistsDb for CatalogDb {
         .fetch_all(&self.pool)
         .await
     }
+
+    async fn search_playlists(
+        &self,
+        search_token: &str,
+        limit: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<PlaylistSearchData>> {
+        let records = sqlx::query!(
+            r#"
+            WITH ranked AS (
+                SELECT
+                    P.id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            word_similarity($1, P.name) DESC,
+                            similarity($1, P.name) DESC,
+                            P.id DESC
+                    ) ranking_id
+                FROM playlists P
+                WHERE $1 <% P.name
+                      AND (P.uploader_id = $4 OR P.is_visible)
+            ), page AS (
+                SELECT
+                    R.ranking_id,
+                    P.id,
+                    P.name,
+                    P.uploader_id,
+                    P.is_visible
+                FROM ranked R
+                JOIN playlists P
+                ON P.id = R.id
+                WHERE R.ranking_id > $3
+                ORDER BY R.ranking_id
+                LIMIT $2
+            ), stats AS (
+                SELECT
+                    P.id,
+                    COUNT(T.id) tracks_count,
+                    COALESCE(SUM(T.duration_seconds), 0)::bigint total_duration_seconds
+                FROM page P
+                LEFT JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                LEFT JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND (T.uploader_id = $4 OR T.is_visible)
+                GROUP BY P.id
+            ), thumbnails AS (
+                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
+                FROM page P
+                JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND T.is_visible
+                WHERE T.thumbnail_id IS NOT NULL
+                ORDER BY P.id, PT.id
+            ), likes AS (
+                SELECT
+                    P.id,
+                    COUNT(PL.user_id) like_count,
+                    COALESCE(BOOL_OR(PL.user_id = $4), FALSE) is_liked
+                FROM page P
+                LEFT JOIN playlist_likes PL
+                ON PL.playlist_id = P.id
+                GROUP BY P.id
+            )
+            SELECT
+                P.ranking_id "ranking_id!",
+                P.id "id!",
+                P.name "name!",
+                P.uploader_id "uploader_id!",
+                TH.thumbnail_id "thumbnail_id?",
+                S.tracks_count "tracks_count!",
+                S.total_duration_seconds "total_duration_seconds!",
+                L.like_count "like_count!",
+                L.is_liked "is_liked!",
+                P.is_visible
+            FROM page P
+            JOIN stats S
+            ON S.id = P.id
+            JOIN likes L
+            ON L.id = P.id
+            LEFT JOIN thumbnails TH
+            ON TH.id = P.id
+            ORDER BY P.ranking_id;"#,
+            search_token,
+            limit,
+            last_id.unwrap_or(i64::MIN),
+            requester_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|record| PlaylistSearchData {
+                ranking_id: record.ranking_id,
+                playlist: BasicPlaylistData {
+                    id: record.id,
+                    name: record.name,
+                    uploader_id: record.uploader_id,
+                    thumbnail_id: record.thumbnail_id,
+                    tracks_count: record.tracks_count,
+                    total_duration_seconds: record.total_duration_seconds,
+                    like_count: record.like_count,
+                    is_liked: record.is_liked,
+                    is_visible: record.is_visible,
+                },
+            })
+            .collect())
+    }
 }
 
 pub struct BasicPlaylistData {
@@ -422,4 +543,9 @@ pub struct PlaylistForTrackData {
     pub is_visible: bool,
     pub is_added: bool,
     pub thumbnail_id: Option<String>,
+}
+
+pub struct PlaylistSearchData {
+    pub ranking_id: i64,
+    pub playlist: BasicPlaylistData,
 }

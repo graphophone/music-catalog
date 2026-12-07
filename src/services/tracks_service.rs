@@ -347,4 +347,25 @@ impl Tracks for TracksService {
 
         Ok(Response::new(BasicTrackPage { last_id, tracks }))
     }
+
+    async fn search_tracks(
+        &self,
+        req: Request<SearchReq>,
+    ) -> Result<Response<SearchTrackPage>, Status> {
+        let req = req.into_inner();
+
+        let tracks = self
+            .catalog_db
+            .search_tracks(&req.search_token, req.limit, req.last_id, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to search tracks"))?;
+
+        let last_id = tracks.last().map(|v| v.ranking_id).unwrap_or(i64::MAX);
+        let tracks = tracks
+            .into_iter()
+            .map(|item| BasicTrackData::from_db(item.track, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(SearchTrackPage { last_id, tracks }))
+    }
 }

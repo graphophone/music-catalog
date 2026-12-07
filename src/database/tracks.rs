@@ -53,6 +53,13 @@ pub trait TracksDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<ListeningHistoryData>>;
+    async fn search_tracks(
+        &self,
+        search_token: &str,
+        limit: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<TrackSearchData>>;
 }
 
 impl TracksDb for CatalogDb {
@@ -454,6 +461,81 @@ impl TracksDb for CatalogDb {
             })
             .collect())
     }
+
+    async fn search_tracks(
+        &self,
+        search_token: &str,
+        limit: i64,
+        last_id: Option<i64>,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<TrackSearchData>> {
+        let records = sqlx::query!(
+            r#"
+            WITH ranked AS (
+                SELECT
+                    T.id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            word_similarity($1, T.title) DESC,
+                            similarity($1, T.title) DESC,
+                            T.id DESC
+                    ) ranking_id
+                FROM tracks T
+                WHERE $1 <% T.title
+                      AND (T.uploader_id = $4 OR T.is_visible)
+            ), page AS (
+                SELECT R.id, R.ranking_id
+                FROM ranked R
+                WHERE R.ranking_id > $3
+                ORDER BY R.ranking_id
+                LIMIT $2
+            )
+            SELECT
+                P.ranking_id "ranking_id!",
+                T.id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $4), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id,
+                T.is_visible
+            FROM page P
+            JOIN tracks T
+            ON T.id = P.id
+            LEFT JOIN track_likes TL
+            ON TL.track_id = T.id
+            GROUP BY T.id, P.ranking_id
+            ORDER BY P.ranking_id;"#,
+            search_token,
+            limit,
+            last_id.unwrap_or(i64::MIN),
+            requester_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(records
+            .into_iter()
+            .map(|record| TrackSearchData {
+                ranking_id: record.ranking_id,
+                track: BasicTrackData {
+                    id: record.id,
+                    title: record.title,
+                    thumbnail_id: record.thumbnail_id,
+                    duration_seconds: record.duration_seconds,
+                    play_count: record.play_count,
+                    like_count: record.like_count,
+                    is_liked: record.is_liked,
+                    upload_status: record.upload_status,
+                    uploader_id: record.uploader_id,
+                    is_visible: record.is_visible,
+                },
+            })
+            .collect())
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -514,5 +596,10 @@ pub struct LinkAudioData {
 
 pub struct ListeningHistoryData {
     pub history_id: i64,
+    pub track: BasicTrackData,
+}
+
+pub struct TrackSearchData {
+    pub ranking_id: i64,
     pub track: BasicTrackData,
 }

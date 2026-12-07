@@ -9,8 +9,8 @@ use crate::{
         BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
         CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq,
         PlaylistForTrackData, PlaylistId, PlaylistMembershipData, PlaylistTrackPage,
-        PlaylistsForTrackPage, PlaylistsForTrackReq, TogglePlaylistTrackReq, UpdatePlaylistReq,
-        playlists_server::Playlists,
+        PlaylistsForTrackPage, PlaylistsForTrackReq, SearchPlaylistsPage, SearchReq,
+        TogglePlaylistTrackReq, UpdatePlaylistReq, playlists_server::Playlists,
     },
 };
 
@@ -176,5 +176,26 @@ impl Playlists for PlaylistsService {
             .collect();
 
         Ok(Response::new(PlaylistsForTrackPage { playlists }))
+    }
+
+    async fn search_playlists(
+        &self,
+        req: Request<SearchReq>,
+    ) -> Result<Response<SearchPlaylistsPage>, Status> {
+        let req = req.into_inner();
+
+        let playlists = self
+            .catalog_db
+            .search_playlists(&req.search_token, req.limit, req.last_id, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to search playlists"))?;
+
+        let last_id = playlists.last().map(|v| v.ranking_id).unwrap_or(i64::MAX);
+        let playlists = playlists
+            .into_iter()
+            .map(|item| BasicPlaylistData::from_db(item.playlist, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(SearchPlaylistsPage { last_id, playlists }))
     }
 }

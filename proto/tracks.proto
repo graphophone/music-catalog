@@ -20,6 +20,13 @@ service Tracks {
     rpc GetUserTracks(GetUserTracksReq) returns (BasicTrackPage);
     rpc GetBasicTracks(GetBasicTracksReq) returns (BasicTracksData);
     rpc GetListeningHistory(GetListeningHistoryReq) returns (BasicTrackPage);
+
+    rpc SearchTracks(SearchReq) returns (SearchTrackPage);
+}
+
+message SearchTrackPage {
+    int64 last_id = 1;
+    repeated BasicTrackData tracks = 2;
 }
 
 message GetListeningHistoryReq {
