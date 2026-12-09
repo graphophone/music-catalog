@@ -368,4 +368,18 @@ impl Tracks for TracksService {
 
         Ok(Response::new(SearchTrackPage { last_id, tracks }))
     }
+
+    async fn clear_listening_history(
+        &self,
+        req: Request<ClearListeningHistoryReq>,
+    ) -> Result<Response<Empty>, Status> {
+        let req = req.into_inner();
+
+        self.catalog_db
+            .clear_listening_history(req.user_id)
+            .await
+            .map_err(|_| Status::internal("failed to clear listening history"))?;
+
+        Ok(Response::new(Empty {}))
+    }
 }

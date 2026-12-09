@@ -16,12 +16,16 @@ service Tracks {
     rpc NotifyUploadTrackAudio(NotifyUploadAssetReq) returns (Empty);
     rpc DeleteTrack(TrackId) returns (Empty);
     rpc RequestTrackPlay(TrackPlayReq) returns (TrackPlayData);
-
     rpc GetUserTracks(GetUserTracksReq) returns (BasicTrackPage);
     rpc GetBasicTracks(GetBasicTracksReq) returns (BasicTracksData);
     rpc GetListeningHistory(GetListeningHistoryReq) returns (BasicTrackPage);
-
+    rpc ClearListeningHistory(ClearListeningHistoryReq) returns (Empty);
     rpc SearchTracks(SearchReq) returns (SearchTrackPage);
+    rpc RecentActions(ActionsReq) returns (BasicTrackPage);
+}
+
+message ClearListeningHistoryReq {
+    int64 user_id = 1;
 }
 
 message SearchTrackPage {

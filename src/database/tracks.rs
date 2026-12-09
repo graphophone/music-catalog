@@ -60,6 +60,7 @@ pub trait TracksDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<TrackSearchData>>;
+    async fn clear_listening_history(&self, user_id: i64) -> sqlx::Result<()>;
 }
 
 impl TracksDb for CatalogDb {
@@ -335,6 +336,25 @@ impl TracksDb for CatalogDb {
         if let Some(requester_id) = requester_id {
             let _ = sqlx::query!(
                 r"
+                WITH user_history AS (
+                    SELECT id, track_id
+                    FROM listening_history
+                    WHERE user_id = $1
+                ), to_delete AS (
+                    SELECT id
+                    FROM user_history
+                    WHERE track_id = $2
+                    UNION ALL
+                    SELECT MIN(id)
+                    FROM user_history
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM user_history WHERE track_id = $2
+                    )
+                    HAVING COUNT(*) >= 50
+                ), deleted AS (
+                    DELETE FROM listening_history
+                    WHERE id IN (SELECT id FROM to_delete)
+                )
                 INSERT INTO listening_history (user_id, track_id)
                 VALUES ($1, $2);",
                 requester_id,
@@ -535,6 +555,19 @@ impl TracksDb for CatalogDb {
                 },
             })
             .collect())
+    }
+
+    async fn clear_listening_history(&self, user_id: i64) -> sqlx::Result<()> {
+        sqlx::query!(
+            r"
+            DELETE FROM listening_history
+            WHERE user_id = $1;",
+            user_id
+        )
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
     }
 }
 
