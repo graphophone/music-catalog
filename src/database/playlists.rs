@@ -30,14 +30,16 @@ pub trait PlaylistsDb {
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>>;
     async fn get_playlist_tracks(
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicTrackData>, i64)>;
+    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)>;
     async fn get_playlists_for_track(
         &self,
         track_id: i64,
@@ -196,6 +198,7 @@ impl PlaylistsDb for CatalogDb {
         &self,
         uploader_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>> {
         sqlx::query_as!(
@@ -213,7 +216,7 @@ impl PlaylistsDb for CatalogDb {
                       AND P.id < $2
                       AND (P.uploader_id = $3 OR P.is_visible)
                 ORDER BY P.id DESC
-                LIMIT 10
+                LIMIT $4
             ), stats AS (
                 SELECT
                     P.id,
@@ -270,6 +273,7 @@ impl PlaylistsDb for CatalogDb {
             uploader_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await
@@ -279,8 +283,9 @@ impl PlaylistsDb for CatalogDb {
         &self,
         playlist_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> sqlx::Result<(Vec<BasicTrackData>, i64)> {
+    ) -> sqlx::Result<(Vec<BasicTrackData>, Option<i64>)> {
         let records = sqlx::query!(
             r#"
             SELECT
@@ -309,18 +314,16 @@ impl PlaylistsDb for CatalogDb {
                   AND PT.id > $2
             GROUP BY T.id, PT.id
             ORDER BY PT.id
-            LIMIT 10;"#,
+            LIMIT $4;"#,
             playlist_id,
             last_id.unwrap_or(i64::MIN),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = records
-            .last()
-            .map(|v| v.playlist_track_id)
-            .unwrap_or(i64::MAX);
+        let last_id = records.last().map(|v| v.playlist_track_id);
         let tracks = records.into_iter().map(|v| basic_track_data!(v)).collect();
 
         Ok((tracks, last_id))

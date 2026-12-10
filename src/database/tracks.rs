@@ -40,6 +40,7 @@ pub trait TracksDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> Result<Vec<BasicTrackData>, sqlx::Error>;
     async fn get_basic_tracks(
@@ -51,6 +52,7 @@ pub trait TracksDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<ListeningHistoryData>>;
     async fn search_tracks(
@@ -109,6 +111,7 @@ impl TracksDb for CatalogDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> Result<Vec<BasicTrackData>, sqlx::Error> {
         sqlx::query_as!(
@@ -134,10 +137,11 @@ impl TracksDb for CatalogDb {
                   AND (T.uploader_id = $3 OR T.is_visible)
             GROUP BY T.id
             ORDER BY T.id DESC
-            LIMIT 10;"#,
+            LIMIT $4;"#,
             user_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await
@@ -433,6 +437,7 @@ impl TracksDb for CatalogDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<ListeningHistoryData>> {
         let records = sqlx::query!(
@@ -460,10 +465,11 @@ impl TracksDb for CatalogDb {
                 AND (T.uploader_id = $3 OR T.is_visible)
             GROUP BY T.id, LH.id
             ORDER BY LH.id DESC
-            LIMIT 10;"#,
+            LIMIT $4;"#,
             user_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await?;

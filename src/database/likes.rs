@@ -10,8 +10,9 @@ pub trait LikesDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, i64), sqlx::Error>;
+    ) -> Result<(Vec<BasicTrackData>, Option<i64>), sqlx::Error>;
     async fn toggle_playlist_like(
         &self,
         user_id: i64,
@@ -21,8 +22,9 @@ pub trait LikesDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicPlaylistData>, i64), sqlx::Error>;
+    ) -> Result<(Vec<BasicPlaylistData>, Option<i64>), sqlx::Error>;
 }
 
 impl LikesDb for CatalogDb {
@@ -60,8 +62,9 @@ impl LikesDb for CatalogDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, i64), sqlx::Error> {
+    ) -> Result<(Vec<BasicTrackData>, Option<i64>), sqlx::Error> {
         let records = sqlx::query!(
             r#"
             SELECT
@@ -87,15 +90,16 @@ impl LikesDb for CatalogDb {
                   AND (T.uploader_id = $3 OR T.is_visible)
             GROUP BY T.id, UL.id
             ORDER BY UL.id DESC
-            LIMIT 10;"#,
+            LIMIT $4;"#,
             user_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = records.last().map(|v| v.user_like_id).unwrap_or(i64::MIN);
+        let last_id = records.last().map(|v| v.user_like_id);
         let tracks = records
             .into_iter()
             .map(|item| basic_track_data!(item))
@@ -141,8 +145,9 @@ impl LikesDb for CatalogDb {
         &self,
         user_id: i64,
         last_id: Option<i64>,
+        limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicPlaylistData>, i64), sqlx::Error> {
+    ) -> Result<(Vec<BasicPlaylistData>, Option<i64>), sqlx::Error> {
         let records = sqlx::query!(
             r#"
             WITH page AS (
@@ -160,7 +165,7 @@ impl LikesDb for CatalogDb {
                       AND UL.id < $2
                       AND (P.uploader_id = $3 OR P.is_visible)
                 ORDER BY UL.id DESC
-                LIMIT 10
+                LIMIT $4
             ), stats AS (
                 SELECT
                     P.id,
@@ -218,11 +223,12 @@ impl LikesDb for CatalogDb {
             user_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
         )
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = records.last().map(|v| v.user_like_id).unwrap_or(i64::MIN);
+        let last_id = records.last().map(|v| v.user_like_id);
         let playlists = records
             .into_iter()
             .map(|item| basic_playlist_data!(item))

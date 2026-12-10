@@ -6,6 +6,7 @@ use crate::{
         CategoriesPage, CategoryData, CreateCategoryReq, GetCategoriesReq,
         categories_server::Categories,
     },
+    services::get_page_last_id,
 };
 use tonic::{Request, Response, Status, async_trait};
 
@@ -37,22 +38,18 @@ impl Categories for CategoriesService {
         req: Request<GetCategoriesReq>,
     ) -> Result<Response<CategoriesPage>, Status> {
         let req = req.into_inner();
-        let categories_fut =
-            self.catalog_db
-                .get_categories(&req.search_token, req.page_number, req.page_size);
-        let count_fut = self.catalog_db.get_categories_count();
-
-        let futs_res = tokio::try_join!(categories_fut, count_fut,);
-
-        let (categories, total_count) = match futs_res {
-            Ok(v) => v,
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        };
+        let categories = self
+            .catalog_db
+            .get_categories(&req.search_token, req.last_id, req.limit)
+            .await
+            .map_err(|_| Status::internal("failed to get categories"))?;
+        let last_id =
+            get_page_last_id(categories.len(), req.limit, categories.last().map(|v| v.id));
         let categories = categories.into_iter().map(CategoryData::from).collect();
 
         Ok(Response::new(CategoriesPage {
             categories,
-            total_count,
+            last_id,
         }))
     }
 }

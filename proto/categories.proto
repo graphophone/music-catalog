@@ -14,12 +14,12 @@ message CreateCategoryReq {
 }
 
 message GetCategoriesReq {
-    int32 page_number = 1;
-    int32 page_size = 2;
-    string search_token = 3;
+    string search_token = 1;
+    optional int64 last_id = 2;
+    int64 limit = 3;
 }
 
 message CategoriesPage {
     repeated CategoryData categories = 1;
-    int64 total_count = 2;
+    optional int64 last_id = 2;
 }

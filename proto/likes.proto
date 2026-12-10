@@ -29,14 +29,15 @@ message GetUserLikedReq {
     int64 user_id = 1;
     optional int64 last_id = 2;
     optional int64 requester_id = 3;
+    int64 limit = 4;
 }
 
 message LikedTracksPage {
-    int64 last_id = 1;
+    optional int64 last_id = 1;
     repeated BasicTrackData tracks = 2;
 }
 
 message LikedPlaylistsPage {
-    int64 last_id = 1;
+    optional int64 last_id = 1;
     repeated BasicPlaylistData playlists = 2;
 }

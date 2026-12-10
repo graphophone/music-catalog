@@ -7,6 +7,7 @@ use crate::{
         BasicPlaylistData, BasicTrackData, GetUserLikedReq, LikeData, LikedPlaylistsPage,
         LikedTracksPage, TogglePlaylistLikeReq, ToggleTrackLikeReq, likes_server::Likes,
     },
+    services::get_page_last_id,
 };
 use tonic::{Request, Response, Status, async_trait};
 
@@ -48,9 +49,10 @@ impl Likes for LikesService {
         let req = req.into_inner();
         let (liked_tracks, last_id) = self
             .catalog_db
-            .get_user_liked_tracks(req.user_id, req.last_id, req.requester_id)
+            .get_user_liked_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user liked tracks"))?;
+        let last_id = get_page_last_id(liked_tracks.len(), req.limit, last_id);
 
         Ok(Response::new(LikedTracksPage {
             tracks: liked_tracks
@@ -84,9 +86,10 @@ impl Likes for LikesService {
 
         let (liked_playlists, last_id) = self
             .catalog_db
-            .get_user_liked_playlists(req.user_id, req.last_id, req.requester_id)
+            .get_user_liked_playlists(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user liked playlists"))?;
+        let last_id = get_page_last_id(liked_playlists.len(), req.limit, last_id);
 
         Ok(Response::new(LikedPlaylistsPage {
             last_id,

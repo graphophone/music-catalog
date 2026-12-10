@@ -12,6 +12,7 @@ use crate::{
         PlaylistsForTrackPage, PlaylistsForTrackReq, RecentActionsReq, SearchReq,
         TogglePlaylistTrackReq, UpdatePlaylistReq, playlists_server::Playlists,
     },
+    services::get_page_last_id,
 };
 
 pub struct PlaylistsService {
@@ -110,10 +111,10 @@ impl Playlists for PlaylistsService {
 
         let playlists = self
             .catalog_db
-            .get_user_playlists(req.user_id, req.last_id, req.requester_id)
+            .get_user_playlists(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get playlists for user"))?;
-        let last_id = playlists.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let last_id = get_page_last_id(playlists.len(), req.limit, playlists.last().map(|v| v.id));
 
         Ok(Response::new(BasicPlaylistPage {
             last_id,
@@ -132,9 +133,10 @@ impl Playlists for PlaylistsService {
 
         let (tracks, last_id) = self
             .catalog_db
-            .get_playlist_tracks(req.playlist_id, req.last_id, req.requester_id)
+            .get_playlist_tracks(req.playlist_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get playlist tracks"))?;
+        let last_id = get_page_last_id(tracks.len(), req.limit, last_id);
 
         Ok(Response::new(PlaylistTrackPage {
             tracks: tracks
@@ -190,7 +192,11 @@ impl Playlists for PlaylistsService {
             .await
             .map_err(|_| Status::internal("failed to search playlists"))?;
 
-        let last_id = playlists.last().map(|v| v.ranking_id).unwrap_or(i64::MAX);
+        let last_id = get_page_last_id(
+            playlists.len(),
+            req.limit,
+            playlists.last().map(|v| v.ranking_id),
+        );
         let playlists = playlists
             .into_iter()
             .map(|item| BasicPlaylistData::from_db(item.playlist, &self.thumbnail_storage))
@@ -211,7 +217,7 @@ impl Playlists for PlaylistsService {
             .await
             .map_err(|_| Status::internal("failed to get recent user playlists"))?;
 
-        let last_id = playlists.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let last_id = get_page_last_id(playlists.len(), req.limit, playlists.last().map(|v| v.id));
         let playlists = playlists
             .into_iter()
             .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))

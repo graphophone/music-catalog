@@ -11,10 +11,9 @@ pub trait CategoriesDb {
     async fn get_categories(
         &self,
         search_token: &str,
-        page_number: i32,
-        page_size: i32,
+        last_id: Option<i64>,
+        limit: i64,
     ) -> Result<Vec<CategoryData>, sqlx::Error>;
-    async fn get_categories_count(&self) -> Result<i64, sqlx::Error>;
     async fn link_track_categories_with_transaction(
         tx: &mut PgConnection,
         track_id: i64,
@@ -62,21 +61,21 @@ impl CategoriesDb for CatalogDb {
     async fn get_categories(
         &self,
         search_token: &str,
-        page_number: i32,
-        page_size: i32,
+        last_id: Option<i64>,
+        limit: i64,
     ) -> Result<Vec<CategoryData>, sqlx::Error> {
-        let offset = (page_number - 1) * page_size;
         let categories = sqlx::query_as!(
             CategoryData,
             r"
             SELECT *
             FROM categories
             WHERE name ILIKE CONCAT('%', $1::text, '%')
+                  AND id > $2
             ORDER BY id
-            LIMIT $2 OFFSET $3;",
+            LIMIT $3;",
             search_token,
-            page_size as i64,
-            offset as i64
+            last_id.unwrap_or(i64::MIN),
+            limit,
         )
         .fetch_all(&self.pool)
         .await?;
@@ -121,18 +120,6 @@ impl CategoriesDb for CatalogDb {
         .execute(tx)
         .await?;
         Ok(())
-    }
-
-    async fn get_categories_count(&self) -> Result<i64, sqlx::Error> {
-        let count = sqlx::query_scalar!(
-            r"
-            SELECT COUNT(*)
-            FROM categories;"
-        )
-        .fetch_one(&self.pool)
-        .await?
-        .unwrap_or(0);
-        Ok(count)
     }
 }
 

@@ -7,6 +7,7 @@ use crate::database::CatalogDb;
 use crate::database::tracks::TracksDb;
 use crate::proto::tracks_server::Tracks;
 use crate::proto::*;
+use crate::services::get_page_last_id;
 use tonic::{Request, Response, Status};
 
 const ALLOWED_AUDIO_TYPES: [&'static str; 3] = ["audio/mpeg", "audio/wav", "audio/flac"];
@@ -295,10 +296,10 @@ impl Tracks for TracksService {
 
         let tracks = self
             .catalog_db
-            .get_user_tracks(req.user_id, req.last_id, req.requester_id)
+            .get_user_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user tracks"))?;
-        let last_id = tracks.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let last_id = get_page_last_id(tracks.len(), req.limit, tracks.last().map(|v| v.id));
 
         Ok(Response::new(BasicTrackPage {
             tracks: tracks
@@ -335,10 +336,11 @@ impl Tracks for TracksService {
 
         let tracks = self
             .catalog_db
-            .get_listening_history(req.user_id, req.last_id, req.requester_id)
+            .get_listening_history(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get listening history"))?;
-        let last_id = tracks.last().map(|v| v.history_id).unwrap_or(i64::MIN);
+        let last_id =
+            get_page_last_id(tracks.len(), req.limit, tracks.last().map(|v| v.history_id));
 
         let tracks = tracks
             .into_iter()
@@ -360,7 +362,8 @@ impl Tracks for TracksService {
             .await
             .map_err(|_| Status::internal("failed to search tracks"))?;
 
-        let last_id = tracks.last().map(|v| v.ranking_id).unwrap_or(i64::MAX);
+        let last_id =
+            get_page_last_id(tracks.len(), req.limit, tracks.last().map(|v| v.ranking_id));
         let tracks = tracks
             .into_iter()
             .map(|item| BasicTrackData::from_db(item.track, &self.thumbnail_storage))
@@ -394,7 +397,7 @@ impl Tracks for TracksService {
             .get_recent_user_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get recent user tracks"))?;
-        let last_id = tracks.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let last_id = get_page_last_id(tracks.len(), req.limit, tracks.last().map(|v| v.id));
         let tracks = tracks
             .into_iter()
             .map(|item| BasicTrackData::from_db(item, &self.thumbnail_storage))
