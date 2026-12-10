@@ -32,12 +32,24 @@ message GetUserLikedReq {
     int64 limit = 4;
 }
 
+message LikedTrackData {
+    int64 like_id = 1;
+    int64 liked_at = 2;
+    BasicTrackData track = 3;
+}
+
+message LikedPlaylistData {
+    int64 like_id = 1;
+    int64 liked_at = 2;
+    BasicPlaylistData playlist = 3;
+}
+
 message LikedTracksPage {
     optional int64 last_id = 1;
-    repeated BasicTrackData tracks = 2;
+    repeated LikedTrackData tracks = 2;
 }
 
 message LikedPlaylistsPage {
     optional int64 last_id = 1;
-    repeated BasicPlaylistData playlists = 2;
+    repeated LikedPlaylistData playlists = 2;
 }

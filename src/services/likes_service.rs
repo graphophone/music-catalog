@@ -4,7 +4,7 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, likes::LikesDb},
     proto::{
-        BasicPlaylistData, BasicTrackData, GetUserLikedReq, LikeData, LikedPlaylistsPage,
+        GetUserLikedReq, LikeData, LikedPlaylistData, LikedPlaylistsPage, LikedTrackData,
         LikedTracksPage, TogglePlaylistLikeReq, ToggleTrackLikeReq, likes_server::Likes,
     },
     services::get_page_last_id,
@@ -47,17 +47,21 @@ impl Likes for LikesService {
         req: Request<GetUserLikedReq>,
     ) -> Result<Response<LikedTracksPage>, Status> {
         let req = req.into_inner();
-        let (liked_tracks, last_id) = self
+        let liked_tracks = self
             .catalog_db
             .get_user_liked_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user liked tracks"))?;
-        let last_id = get_page_last_id(liked_tracks.len(), req.limit, last_id);
+        let last_id = get_page_last_id(
+            liked_tracks.len(),
+            req.limit,
+            liked_tracks.last().map(|v| v.like_id),
+        );
 
         Ok(Response::new(LikedTracksPage {
             tracks: liked_tracks
                 .into_iter()
-                .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
+                .map(|v| LikedTrackData::from_db(v, &self.thumbnail_storage))
                 .collect(),
             last_id,
         }))
@@ -84,18 +88,22 @@ impl Likes for LikesService {
     ) -> Result<Response<LikedPlaylistsPage>, Status> {
         let req = req.into_inner();
 
-        let (liked_playlists, last_id) = self
+        let liked_playlists = self
             .catalog_db
             .get_user_liked_playlists(req.user_id, req.last_id, req.limit, req.requester_id)
             .await
             .map_err(|_| Status::internal("failed to get user liked playlists"))?;
-        let last_id = get_page_last_id(liked_playlists.len(), req.limit, last_id);
+        let last_id = get_page_last_id(
+            liked_playlists.len(),
+            req.limit,
+            liked_playlists.last().map(|v| v.like_id),
+        );
 
         Ok(Response::new(LikedPlaylistsPage {
             last_id,
             playlists: liked_playlists
                 .into_iter()
-                .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+                .map(|v| LikedPlaylistData::from_db(v, &self.thumbnail_storage))
                 .collect(),
         }))
     }

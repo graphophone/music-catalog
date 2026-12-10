@@ -56,6 +56,38 @@ impl BasicPlaylistData {
     }
 }
 
+impl LikedTrackData {
+    pub fn from_db(
+        liked_track: database::likes::LikedTrackData,
+        thumbnail_storage: &AssetStorage,
+    ) -> Self {
+        LikedTrackData {
+            like_id: liked_track.like_id,
+            liked_at: liked_track.liked_at.unix_timestamp(),
+            track: Some(BasicTrackData::from_db(
+                liked_track.track,
+                thumbnail_storage,
+            )),
+        }
+    }
+}
+
+impl LikedPlaylistData {
+    pub fn from_db(
+        liked_playlist: database::likes::LikedPlaylistData,
+        thumbnail_storage: &AssetStorage,
+    ) -> Self {
+        LikedPlaylistData {
+            like_id: liked_playlist.like_id,
+            liked_at: liked_playlist.liked_at.unix_timestamp(),
+            playlist: Some(BasicPlaylistData::from_db(
+                liked_playlist.playlist,
+                thumbnail_storage,
+            )),
+        }
+    }
+}
+
 impl FullTrackData {
     pub fn from_db(
         track: database::tracks::FullTrackData,

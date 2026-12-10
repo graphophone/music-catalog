@@ -1,3 +1,5 @@
+use sqlx::types::time::OffsetDateTime;
+
 use crate::database::{
     CatalogDb,
     playlists::{BasicPlaylistData, basic_playlist_data},
@@ -12,7 +14,7 @@ pub trait LikesDb {
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, Option<i64>), sqlx::Error>;
+    ) -> Result<Vec<LikedTrackData>, sqlx::Error>;
     async fn toggle_playlist_like(
         &self,
         user_id: i64,
@@ -24,7 +26,7 @@ pub trait LikesDb {
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicPlaylistData>, Option<i64>), sqlx::Error>;
+    ) -> Result<Vec<LikedPlaylistData>, sqlx::Error>;
 }
 
 impl LikesDb for CatalogDb {
@@ -64,11 +66,12 @@ impl LikesDb for CatalogDb {
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicTrackData>, Option<i64>), sqlx::Error> {
+    ) -> Result<Vec<LikedTrackData>, sqlx::Error> {
         let records = sqlx::query!(
             r#"
             SELECT
-                UL.id user_like_id,
+                UL.id like_id,
+                UL.created_at liked_at,
                 T.id,
                 T.title,
                 T.thumbnail_id,
@@ -99,12 +102,14 @@ impl LikesDb for CatalogDb {
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = records.last().map(|v| v.user_like_id);
-        let tracks = records
+        Ok(records
             .into_iter()
-            .map(|item| basic_track_data!(item))
-            .collect();
-        Ok((tracks, last_id))
+            .map(|item| LikedTrackData {
+                like_id: item.like_id,
+                liked_at: item.liked_at,
+                track: basic_track_data!(item),
+            })
+            .collect())
     }
 
     async fn toggle_playlist_like(
@@ -147,12 +152,13 @@ impl LikesDb for CatalogDb {
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
-    ) -> Result<(Vec<BasicPlaylistData>, Option<i64>), sqlx::Error> {
+    ) -> Result<Vec<LikedPlaylistData>, sqlx::Error> {
         let records = sqlx::query!(
             r#"
             WITH page AS (
                 SELECT
-                    UL.id user_like_id,
+                    UL.id like_id,
+                    UL.created_at liked_at,
                     P.id,
                     P.name,
                     P.uploader_id,
@@ -201,7 +207,8 @@ impl LikesDb for CatalogDb {
                 GROUP BY P.id
             )
             SELECT
-                P.user_like_id "user_like_id!",
+                P.like_id "like_id!",
+                P.liked_at "liked_at!",
                 P.id "id!",
                 P.name "name!",
                 P.uploader_id "uploader_id!",
@@ -219,7 +226,7 @@ impl LikesDb for CatalogDb {
             ON L.id = P.id
             LEFT JOIN thumbnails TH
             ON TH.id = P.id
-            ORDER BY P.user_like_id DESC;"#,
+            ORDER BY P.like_id DESC;"#,
             user_id,
             last_id.unwrap_or(i64::MAX),
             requester_id,
@@ -228,11 +235,25 @@ impl LikesDb for CatalogDb {
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = records.last().map(|v| v.user_like_id);
-        let playlists = records
+        Ok(records
             .into_iter()
-            .map(|item| basic_playlist_data!(item))
-            .collect();
-        Ok((playlists, last_id))
+            .map(|item| LikedPlaylistData {
+                like_id: item.like_id,
+                liked_at: item.liked_at,
+                playlist: basic_playlist_data!(item),
+            })
+            .collect())
     }
+}
+
+pub struct LikedTrackData {
+    pub like_id: i64,
+    pub liked_at: OffsetDateTime,
+    pub track: BasicTrackData,
+}
+
+pub struct LikedPlaylistData {
+    pub like_id: i64,
+    pub liked_at: OffsetDateTime,
+    pub playlist: BasicPlaylistData,
 }

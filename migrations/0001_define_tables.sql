@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS track_likes (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL,
     track_id BIGINT REFERENCES tracks (id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     UNIQUE (track_id, user_id)
 );
 
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS playlist_likes (
     id BIGSERIAL PRIMARY KEY,
     playlist_id BIGINT REFERENCES playlists (id) ON DELETE CASCADE,
     user_id BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     UNIQUE (playlist_id, user_id)
 );
 
