@@ -1,6 +1,10 @@
 use serde::Deserialize;
+use sqlx::types::time::OffsetDateTime;
 
-use crate::database::{CatalogDb, tracks::BasicTrackData};
+use crate::database::{
+    CatalogDb,
+    tracks::{BasicTrackData, basic_track_data},
+};
 
 pub trait PlaylistsDb {
     async fn get_basic_playlist(
@@ -48,6 +52,13 @@ pub trait PlaylistsDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<PlaylistSearchData>>;
+    async fn get_recent_user_playlists(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>>;
 }
 
 impl PlaylistsDb for CatalogDb {
@@ -87,7 +98,8 @@ impl PlaylistsDb for CatalogDb {
                     FROM playlist_likes PL
                     WHERE PL.playlist_id = P.id AND PL.user_id = $2
                 ) "is_liked!",
-                P.is_visible
+                P.is_visible,
+                P.created_at
             FROM playlists P
             LEFT JOIN playlist_tracks PT
             ON PT.playlist_id = P.id
@@ -194,6 +206,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.created_at,
                     P.is_visible
                 FROM playlists P
                 WHERE P.uploader_id = $1
@@ -244,7 +257,8 @@ impl PlaylistsDb for CatalogDb {
                 S.total_duration_seconds "total_duration_seconds!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
-                P.is_visible
+                P.is_visible,
+                P.created_at
             FROM page P
             JOIN stats S
             ON S.id = P.id
@@ -267,11 +281,11 @@ impl PlaylistsDb for CatalogDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<(Vec<BasicTrackData>, i64)> {
-        let rows = sqlx::query!(
+        let records = sqlx::query!(
             r#"
             SELECT
                 PT.id playlist_track_id,
-                T.id track_id,
+                T.id,
                 T.title,
                 T.thumbnail_id,
                 T.duration_seconds,
@@ -280,6 +294,7 @@ impl PlaylistsDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
+                T.created_at,
                 T.is_visible
             FROM playlists P
             LEFT JOIN playlist_tracks PT
@@ -302,22 +317,11 @@ impl PlaylistsDb for CatalogDb {
         .fetch_all(&self.pool)
         .await?;
 
-        let last_id = rows.last().map(|v| v.playlist_track_id).unwrap_or(i64::MAX);
-        let tracks = rows
-            .into_iter()
-            .map(|v| BasicTrackData {
-                id: v.track_id,
-                title: v.title,
-                thumbnail_id: v.thumbnail_id,
-                duration_seconds: v.duration_seconds,
-                play_count: v.play_count,
-                like_count: v.like_count,
-                is_liked: v.is_liked,
-                upload_status: v.upload_status,
-                uploader_id: v.uploader_id,
-                is_visible: v.is_visible,
-            })
-            .collect();
+        let last_id = records
+            .last()
+            .map(|v| v.playlist_track_id)
+            .unwrap_or(i64::MAX);
+        let tracks = records.into_iter().map(|v| basic_track_data!(v)).collect();
 
         Ok((tracks, last_id))
     }
@@ -436,6 +440,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.created_at,
                     P.is_visible
                 FROM ranked R
                 JOIN playlists P
@@ -487,7 +492,8 @@ impl PlaylistsDb for CatalogDb {
                 S.total_duration_seconds "total_duration_seconds!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
-                P.is_visible
+                P.is_visible,
+                P.created_at
             FROM page P
             JOIN stats S
             ON S.id = P.id
@@ -508,19 +514,94 @@ impl PlaylistsDb for CatalogDb {
             .into_iter()
             .map(|record| PlaylistSearchData {
                 ranking_id: record.ranking_id,
-                playlist: BasicPlaylistData {
-                    id: record.id,
-                    name: record.name,
-                    uploader_id: record.uploader_id,
-                    thumbnail_id: record.thumbnail_id,
-                    tracks_count: record.tracks_count,
-                    total_duration_seconds: record.total_duration_seconds,
-                    like_count: record.like_count,
-                    is_liked: record.is_liked,
-                    is_visible: record.is_visible,
-                },
+                playlist: basic_playlist_data!(record),
             })
             .collect())
+    }
+
+    async fn get_recent_user_playlists(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>> {
+        sqlx::query_as!(
+            BasicPlaylistData,
+            r#"
+            WITH page AS (
+                SELECT
+                    P.id,
+                    P.name,
+                    P.uploader_id,
+                    P.created_at,
+                    P.is_visible
+                FROM playlists P
+                WHERE P.uploader_id = $1
+                      AND P.id < $2
+                      AND (P.uploader_id = $3 OR P.is_visible)
+                ORDER BY P.id DESC
+                LIMIT $4
+            ), stats AS (
+                SELECT
+                    P.id,
+                    COUNT(T.id) tracks_count,
+                    COALESCE(SUM(T.duration_seconds), 0)::bigint total_duration_seconds
+                FROM page P
+                LEFT JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                LEFT JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND (T.uploader_id = $3 OR T.is_visible)
+                GROUP BY P.id
+            ), thumbnails AS (
+                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
+                FROM page P
+                JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND T.is_visible
+                WHERE T.thumbnail_id IS NOT NULL
+                ORDER BY P.id, PT.id
+            ), likes AS (
+                SELECT
+                    P.id,
+                    COUNT(PL.user_id) like_count,
+                    COALESCE(BOOL_OR(PL.user_id = $3), FALSE) is_liked
+                FROM page P
+                LEFT JOIN playlist_likes PL
+                ON PL.playlist_id = P.id
+                GROUP BY P.id
+            )
+            SELECT
+                P.id "id!",
+                P.name "name!",
+                P.uploader_id "uploader_id!",
+                TH.thumbnail_id "thumbnail_id?",
+                S.tracks_count "tracks_count!",
+                S.total_duration_seconds "total_duration_seconds!",
+                L.like_count "like_count!",
+                L.is_liked "is_liked!",
+                P.is_visible,
+                P.created_at
+            FROM page P
+            JOIN stats S
+            ON S.id = P.id
+            JOIN likes L
+            ON L.id = P.id
+            LEFT JOIN thumbnails TH
+            ON TH.id = P.id
+            ORDER BY P.id DESC;"#,
+            user_id,
+            last_id.unwrap_or(i64::MAX),
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
     }
 }
 
@@ -534,7 +615,27 @@ pub struct BasicPlaylistData {
     pub like_count: i64,
     pub is_liked: bool,
     pub is_visible: bool,
+    pub created_at: OffsetDateTime,
 }
+
+macro_rules! basic_playlist_data {
+    ($record:ident) => {
+        $crate::database::playlists::BasicPlaylistData {
+            id: $record.id,
+            name: $record.name,
+            uploader_id: $record.uploader_id,
+            thumbnail_id: $record.thumbnail_id,
+            tracks_count: $record.tracks_count,
+            total_duration_seconds: $record.total_duration_seconds,
+            like_count: $record.like_count,
+            is_liked: $record.is_liked,
+            is_visible: $record.is_visible,
+            created_at: $record.created_at,
+        }
+    };
+}
+
+pub(crate) use basic_playlist_data;
 
 #[derive(Deserialize)]
 pub struct PlaylistForTrackData {

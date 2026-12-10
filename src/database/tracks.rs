@@ -61,6 +61,13 @@ pub trait TracksDb {
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<TrackSearchData>>;
     async fn clear_listening_history(&self, user_id: i64) -> sqlx::Result<()>;
+    async fn get_recent_user_tracks(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicTrackData>>;
 }
 
 impl TracksDb for CatalogDb {
@@ -69,7 +76,7 @@ impl TracksDb for CatalogDb {
         ids: &[i64],
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicTrackData>> {
-        let res = sqlx::query_as!(
+        sqlx::query_as!(
             BasicTrackData,
             r#"
             SELECT
@@ -82,6 +89,7 @@ impl TracksDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $2), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
+                T.created_at,
                 T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
@@ -94,9 +102,7 @@ impl TracksDb for CatalogDb {
             requester_id,
         )
         .fetch_all(&self.pool)
-        .await?;
-
-        Ok(res)
+        .await
     }
 
     async fn get_user_tracks(
@@ -105,7 +111,7 @@ impl TracksDb for CatalogDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> Result<Vec<BasicTrackData>, sqlx::Error> {
-        let entries = sqlx::query_as!(
+        sqlx::query_as!(
             BasicTrackData,
             r#"
             SELECT
@@ -118,6 +124,7 @@ impl TracksDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
+                T.created_at,
                 T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
@@ -133,9 +140,7 @@ impl TracksDb for CatalogDb {
             requester_id,
         )
         .fetch_all(&self.pool)
-        .await?;
-
-        Ok(entries)
+        .await
     }
 
     async fn get_full_track(
@@ -443,6 +448,7 @@ impl TracksDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
+                T.created_at,
                 T.is_visible
             FROM tracks T
             LEFT JOIN track_likes TL
@@ -466,18 +472,7 @@ impl TracksDb for CatalogDb {
             .into_iter()
             .map(|v| ListeningHistoryData {
                 history_id: v.history_id,
-                track: BasicTrackData {
-                    id: v.id,
-                    title: v.title,
-                    thumbnail_id: v.thumbnail_id,
-                    duration_seconds: v.duration_seconds,
-                    play_count: v.play_count,
-                    like_count: v.like_count,
-                    is_liked: v.is_liked,
-                    upload_status: v.upload_status,
-                    uploader_id: v.uploader_id,
-                    is_visible: v.is_visible,
-                },
+                track: basic_track_data!(v),
             })
             .collect())
     }
@@ -520,6 +515,7 @@ impl TracksDb for CatalogDb {
                 COUNT(TL.user_id) AS "like_count!",
                 COALESCE(BOOL_OR(TL.user_id = $4), FALSE) AS "is_liked!",
                 T.upload_status,
+                T.created_at,
                 T.uploader_id,
                 T.is_visible
             FROM page P
@@ -541,18 +537,7 @@ impl TracksDb for CatalogDb {
             .into_iter()
             .map(|record| TrackSearchData {
                 ranking_id: record.ranking_id,
-                track: BasicTrackData {
-                    id: record.id,
-                    title: record.title,
-                    thumbnail_id: record.thumbnail_id,
-                    duration_seconds: record.duration_seconds,
-                    play_count: record.play_count,
-                    like_count: record.like_count,
-                    is_liked: record.is_liked,
-                    upload_status: record.upload_status,
-                    uploader_id: record.uploader_id,
-                    is_visible: record.is_visible,
-                },
+                track: basic_track_data!(record),
             })
             .collect())
     }
@@ -568,6 +553,49 @@ impl TracksDb for CatalogDb {
         .await?;
 
         Ok(())
+    }
+
+    async fn get_recent_user_tracks(
+        &self,
+        user_id: i64,
+        last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicTrackData>> {
+        sqlx::query_as!(
+            BasicTrackData,
+            r#"
+            SELECT
+                T.id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id,
+                T.created_at,
+                T.is_visible
+            FROM tracks T
+            LEFT JOIN track_likes TL
+            ON T.id = TL.track_id
+            WHERE T.uploader_id = $1
+                  AND T.id < $2
+                  AND (
+                      T.uploader_id = $3
+                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                  )
+            GROUP BY T.id
+            ORDER BY T.id DESC
+            LIMIT $4;"#,
+            user_id,
+            last_id.unwrap_or(i64::MAX),
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
     }
 }
 
@@ -599,7 +627,28 @@ pub struct BasicTrackData {
     pub upload_status: String,
     pub uploader_id: i64,
     pub is_visible: bool,
+    pub created_at: time::OffsetDateTime,
 }
+
+macro_rules! basic_track_data {
+    ($record:ident) => {
+        $crate::database::tracks::BasicTrackData {
+            id: $record.id,
+            title: $record.title,
+            thumbnail_id: $record.thumbnail_id,
+            duration_seconds: $record.duration_seconds,
+            play_count: $record.play_count,
+            like_count: $record.like_count,
+            is_liked: $record.is_liked,
+            upload_status: $record.upload_status,
+            uploader_id: $record.uploader_id,
+            is_visible: $record.is_visible,
+            created_at: $record.created_at,
+        }
+    };
+}
+
+pub(crate) use basic_track_data;
 
 pub struct TrackAssetsData {
     pub thumbnail_id: Option<String>,

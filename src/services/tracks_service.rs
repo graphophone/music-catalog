@@ -351,7 +351,7 @@ impl Tracks for TracksService {
     async fn search_tracks(
         &self,
         req: Request<SearchReq>,
-    ) -> Result<Response<SearchTrackPage>, Status> {
+    ) -> Result<Response<BasicTrackPage>, Status> {
         let req = req.into_inner();
 
         let tracks = self
@@ -366,7 +366,7 @@ impl Tracks for TracksService {
             .map(|item| BasicTrackData::from_db(item.track, &self.thumbnail_storage))
             .collect();
 
-        Ok(Response::new(SearchTrackPage { last_id, tracks }))
+        Ok(Response::new(BasicTrackPage { last_id, tracks }))
     }
 
     async fn clear_listening_history(
@@ -381,5 +381,25 @@ impl Tracks for TracksService {
             .map_err(|_| Status::internal("failed to clear listening history"))?;
 
         Ok(Response::new(Empty {}))
+    }
+
+    async fn get_recent_user_tracks(
+        &self,
+        req: Request<RecentActionsReq>,
+    ) -> Result<Response<BasicTrackPage>, Status> {
+        let req = req.into_inner();
+
+        let tracks = self
+            .catalog_db
+            .get_recent_user_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get recent user tracks"))?;
+        let last_id = tracks.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let tracks = tracks
+            .into_iter()
+            .map(|item| BasicTrackData::from_db(item, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicTrackPage { last_id, tracks }))
     }
 }

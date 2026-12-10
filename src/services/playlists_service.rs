@@ -9,7 +9,7 @@ use crate::{
         BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
         CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq,
         PlaylistForTrackData, PlaylistId, PlaylistMembershipData, PlaylistTrackPage,
-        PlaylistsForTrackPage, PlaylistsForTrackReq, SearchPlaylistsPage, SearchReq,
+        PlaylistsForTrackPage, PlaylistsForTrackReq, RecentActionsReq, SearchReq,
         TogglePlaylistTrackReq, UpdatePlaylistReq, playlists_server::Playlists,
     },
 };
@@ -181,7 +181,7 @@ impl Playlists for PlaylistsService {
     async fn search_playlists(
         &self,
         req: Request<SearchReq>,
-    ) -> Result<Response<SearchPlaylistsPage>, Status> {
+    ) -> Result<Response<BasicPlaylistPage>, Status> {
         let req = req.into_inner();
 
         let playlists = self
@@ -196,6 +196,27 @@ impl Playlists for PlaylistsService {
             .map(|item| BasicPlaylistData::from_db(item.playlist, &self.thumbnail_storage))
             .collect();
 
-        Ok(Response::new(SearchPlaylistsPage { last_id, playlists }))
+        Ok(Response::new(BasicPlaylistPage { last_id, playlists }))
+    }
+
+    async fn get_recent_user_playlists(
+        &self,
+        req: Request<RecentActionsReq>,
+    ) -> Result<Response<BasicPlaylistPage>, Status> {
+        let req = req.into_inner();
+
+        let playlists = self
+            .catalog_db
+            .get_recent_user_playlists(req.user_id, req.last_id, req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get recent user playlists"))?;
+
+        let last_id = playlists.last().map(|v| v.id).unwrap_or(i64::MIN);
+        let playlists = playlists
+            .into_iter()
+            .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicPlaylistPage { last_id, playlists }))
     }
 }

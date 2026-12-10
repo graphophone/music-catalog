@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS playlists (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
-    uploader_id BIGINT NOT NULL
+    uploader_id BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX idx_playlists_name_trgm

@@ -1,4 +1,8 @@
-use crate::database::{CatalogDb, playlists::BasicPlaylistData, tracks::BasicTrackData};
+use crate::database::{
+    CatalogDb,
+    playlists::{BasicPlaylistData, basic_playlist_data},
+    tracks::{BasicTrackData, basic_track_data},
+};
 
 pub trait LikesDb {
     async fn toggle_track_like(&self, user_id: i64, track_id: i64) -> Result<bool, sqlx::Error>;
@@ -71,6 +75,7 @@ impl LikesDb for CatalogDb {
                 COALESCE(BOOL_OR(TL.user_id = $3), FALSE) AS "is_liked!",
                 T.upload_status,
                 T.uploader_id,
+                T.created_at,
                 T.is_visible
             FROM track_likes UL
             JOIN tracks T
@@ -93,18 +98,7 @@ impl LikesDb for CatalogDb {
         let last_id = records.last().map(|v| v.user_like_id).unwrap_or(i64::MIN);
         let tracks = records
             .into_iter()
-            .map(|item| BasicTrackData {
-                id: item.id,
-                title: item.title,
-                thumbnail_id: item.thumbnail_id,
-                duration_seconds: item.duration_seconds,
-                play_count: item.play_count,
-                like_count: item.like_count,
-                is_liked: item.is_liked,
-                upload_status: item.upload_status,
-                uploader_id: item.uploader_id,
-                is_visible: item.is_visible,
-            })
+            .map(|item| basic_track_data!(item))
             .collect();
         Ok((tracks, last_id))
     }
@@ -157,7 +151,8 @@ impl LikesDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
-                    P.is_visible
+                    P.is_visible,
+                    P.created_at
                 FROM playlist_likes UL
                 JOIN playlists P
                 ON P.id = UL.playlist_id
@@ -210,7 +205,8 @@ impl LikesDb for CatalogDb {
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
                 TH.thumbnail_id "thumbnail_id?",
-                P.is_visible
+                P.is_visible,
+                P.created_at
             FROM page P
             JOIN stats S
             ON S.id = P.id
@@ -229,17 +225,7 @@ impl LikesDb for CatalogDb {
         let last_id = records.last().map(|v| v.user_like_id).unwrap_or(i64::MIN);
         let playlists = records
             .into_iter()
-            .map(|item| BasicPlaylistData {
-                id: item.id,
-                name: item.name,
-                uploader_id: item.uploader_id,
-                thumbnail_id: item.thumbnail_id,
-                tracks_count: item.tracks_count,
-                total_duration_seconds: item.total_duration_seconds,
-                like_count: item.like_count,
-                is_liked: item.is_liked,
-                is_visible: item.is_visible,
-            })
+            .map(|item| basic_playlist_data!(item))
             .collect();
         Ok((playlists, last_id))
     }

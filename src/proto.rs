@@ -29,6 +29,7 @@ impl BasicTrackData {
             upload_status: track.upload_status,
             uploader_id: track.uploader_id,
             is_visible: track.is_visible,
+            created_at: track.created_at.unix_timestamp(),
         }
     }
 }
@@ -50,6 +51,7 @@ impl BasicPlaylistData {
                 .thumbnail_id
                 .map(|v| thumbnail_storage.prepare_asset_url(&v)),
             is_visible: playlist.is_visible,
+            created_at: playlist.created_at.unix_timestamp(),
         }
     }
 }

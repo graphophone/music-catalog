@@ -14,13 +14,8 @@ service Playlists {
     rpc GetPlaylistTracks(GetPlaylistTracksReq) returns (PlaylistTrackPage);
     rpc TogglePlaylistTrack(TogglePlaylistTrackReq) returns (PlaylistMembershipData);
     rpc GetPlaylistsForTrack(PlaylistsForTrackReq) returns (PlaylistsForTrackPage);
-
-    rpc SearchPlaylists(SearchReq) returns (SearchPlaylistsPage);
-}
-
-message SearchPlaylistsPage {
-    int64 last_id = 1;
-    repeated BasicPlaylistData playlists = 2;
+    rpc SearchPlaylists(SearchReq) returns (BasicPlaylistPage);
+    rpc GetRecentUserPlaylists(RecentActionsReq) returns (BasicPlaylistPage);
 }
 
 message PlaylistsForTrackReq {
