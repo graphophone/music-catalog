@@ -15,7 +15,12 @@ service Playlists {
     rpc TogglePlaylistTrack(TogglePlaylistTrackReq) returns (PlaylistMembershipData);
     rpc GetPlaylistsForTrack(PlaylistsForTrackReq) returns (PlaylistsForTrackPage);
     rpc SearchPlaylists(SearchReq) returns (BasicPlaylistPage);
-    rpc GetRecentUserPlaylists(RecentActionsReq) returns (BasicPlaylistPage);
+    rpc GetRecentPlaylists(RecentActionsReq) returns (BasicPlaylistPage);
+    rpc GetTrendingPlaylists(TrendingReq) returns (BasicPlaylistsData);
+}
+
+message BasicPlaylistsData {
+    repeated BasicPlaylistData playlists = 1;
 }
 
 message PlaylistsForTrackReq {

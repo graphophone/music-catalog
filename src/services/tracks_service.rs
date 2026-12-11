@@ -386,7 +386,7 @@ impl Tracks for TracksService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn get_recent_user_tracks(
+    async fn get_recent_tracks(
         &self,
         req: Request<RecentActionsReq>,
     ) -> Result<Response<BasicTrackPage>, Status> {
@@ -394,9 +394,9 @@ impl Tracks for TracksService {
 
         let tracks = self
             .catalog_db
-            .get_recent_user_tracks(req.user_id, req.last_id, req.limit, req.requester_id)
+            .get_recent_tracks(&req.user_ids, req.last_id, req.limit, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get recent user tracks"))?;
+            .map_err(|_| Status::internal("failed to get recent tracks"))?;
         let last_id = get_page_last_id(tracks.len(), req.limit, tracks.last().map(|v| v.id));
         let tracks = tracks
             .into_iter()
@@ -404,5 +404,41 @@ impl Tracks for TracksService {
             .collect();
 
         Ok(Response::new(BasicTrackPage { last_id, tracks }))
+    }
+
+    async fn get_trending_tracks(
+        &self,
+        req: Request<TrendingReq>,
+    ) -> Result<Response<BasicTracksData>, Status> {
+        let req = req.into_inner();
+
+        let tracks = self
+            .catalog_db
+            .get_trending_tracks(req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get trending tracks"))?
+            .into_iter()
+            .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicTracksData { tracks }))
+    }
+
+    async fn get_recommended_tracks(
+        &self,
+        req: Request<GetRecommendedTracksReq>,
+    ) -> Result<Response<BasicTracksData>, Status> {
+        let req = req.into_inner();
+
+        let tracks = self
+            .catalog_db
+            .get_recommended_tracks(req.user_id, req.limit)
+            .await
+            .map_err(|_| Status::internal("failed to get recommended tracks"))?
+            .into_iter()
+            .map(|v| BasicTrackData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicTracksData { tracks }))
     }
 }

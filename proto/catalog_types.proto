@@ -16,8 +16,13 @@ message CategoryData {
 message RecentActionsReq {
     optional int64 last_id = 1;
     int64 limit = 2;
-    int64 user_id = 3;
+    repeated int64 user_ids = 3;
     optional int64 requester_id = 4;
+}
+
+message TrendingReq {
+    int64 limit = 1;
+    optional int64 requester_id = 2;
 }
 
 message BasicPlaylistData {

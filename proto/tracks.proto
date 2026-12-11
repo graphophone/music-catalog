@@ -21,7 +21,14 @@ service Tracks {
     rpc GetListeningHistory(GetListeningHistoryReq) returns (BasicTrackPage);
     rpc ClearListeningHistory(ClearListeningHistoryReq) returns (Empty);
     rpc SearchTracks(SearchReq) returns (BasicTrackPage);
-    rpc GetRecentUserTracks(RecentActionsReq) returns (BasicTrackPage);
+    rpc GetRecentTracks(RecentActionsReq) returns (BasicTrackPage);
+    rpc GetTrendingTracks(TrendingReq) returns (BasicTracksData);
+    rpc GetRecommendedTracks(GetRecommendedTracksReq) returns (BasicTracksData);
+}
+
+message GetRecommendedTracksReq {
+    int64 user_id = 1;
+    int64 limit = 2;
 }
 
 message ClearListeningHistoryReq {

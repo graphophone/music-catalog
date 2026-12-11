@@ -6,11 +6,12 @@ use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
     proto::{
-        BasicPlaylistData, BasicPlaylistPage, BasicTrackData, CheckPlaylistOwnerReq,
-        CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq, GetUserPlaylistsReq,
-        PlaylistForTrackData, PlaylistId, PlaylistMembershipData, PlaylistTrackPage,
-        PlaylistsForTrackPage, PlaylistsForTrackReq, RecentActionsReq, SearchReq,
-        TogglePlaylistTrackReq, UpdatePlaylistReq, playlists_server::Playlists,
+        BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
+        CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq,
+        GetUserPlaylistsReq, PlaylistForTrackData, PlaylistId, PlaylistMembershipData,
+        PlaylistTrackPage, PlaylistsForTrackPage, PlaylistsForTrackReq, RecentActionsReq,
+        SearchReq, TogglePlaylistTrackReq, TrendingReq, UpdatePlaylistReq,
+        playlists_server::Playlists,
     },
     services::get_page_last_id,
 };
@@ -205,7 +206,7 @@ impl Playlists for PlaylistsService {
         Ok(Response::new(BasicPlaylistPage { last_id, playlists }))
     }
 
-    async fn get_recent_user_playlists(
+    async fn get_recent_playlists(
         &self,
         req: Request<RecentActionsReq>,
     ) -> Result<Response<BasicPlaylistPage>, Status> {
@@ -213,9 +214,9 @@ impl Playlists for PlaylistsService {
 
         let playlists = self
             .catalog_db
-            .get_recent_user_playlists(req.user_id, req.last_id, req.limit, req.requester_id)
+            .get_recent_playlists(&req.user_ids, req.last_id, req.limit, req.requester_id)
             .await
-            .map_err(|_| Status::internal("failed to get recent user playlists"))?;
+            .map_err(|_| Status::internal("failed to get recent playlists"))?;
 
         let last_id = get_page_last_id(playlists.len(), req.limit, playlists.last().map(|v| v.id));
         let playlists = playlists
@@ -224,5 +225,23 @@ impl Playlists for PlaylistsService {
             .collect();
 
         Ok(Response::new(BasicPlaylistPage { last_id, playlists }))
+    }
+
+    async fn get_trending_playlists(
+        &self,
+        req: Request<TrendingReq>,
+    ) -> Result<Response<BasicPlaylistsData>, Status> {
+        let req = req.into_inner();
+
+        let playlists = self
+            .catalog_db
+            .get_trending_playlists(req.limit, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get trending playlists"))?
+            .into_iter()
+            .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicPlaylistsData { playlists }))
     }
 }

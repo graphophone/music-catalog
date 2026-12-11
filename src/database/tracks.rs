@@ -63,12 +63,22 @@ pub trait TracksDb {
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<TrackSearchData>>;
     async fn clear_listening_history(&self, user_id: i64) -> sqlx::Result<()>;
-    async fn get_recent_user_tracks(
+    async fn get_recent_tracks(
         &self,
-        user_id: i64,
+        user_ids: &[i64],
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicTrackData>>;
+    async fn get_trending_tracks(
+        &self,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicTrackData>>;
+    async fn get_recommended_tracks(
+        &self,
+        user_id: i64,
+        limit: i64,
     ) -> sqlx::Result<Vec<BasicTrackData>>;
 }
 
@@ -561,9 +571,9 @@ impl TracksDb for CatalogDb {
         Ok(())
     }
 
-    async fn get_recent_user_tracks(
+    async fn get_recent_tracks(
         &self,
-        user_id: i64,
+        user_ids: &[i64],
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
@@ -586,7 +596,7 @@ impl TracksDb for CatalogDb {
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
-            WHERE T.uploader_id = $1
+            WHERE T.uploader_id IN (SELECT * FROM UNNEST($1::bigint[]))
                   AND T.id < $2
                   AND (
                       T.uploader_id = $3
@@ -595,9 +605,104 @@ impl TracksDb for CatalogDb {
             GROUP BY T.id
             ORDER BY T.id DESC
             LIMIT $4;"#,
-            user_id,
+            user_ids,
             last_id.unwrap_or(i64::MAX),
             requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn get_trending_tracks(
+        &self,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicTrackData>> {
+        sqlx::query_as!(
+            BasicTrackData,
+            r#"
+            SELECT
+                T.id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $1), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id,
+                T.created_at,
+                T.is_visible
+            FROM tracks T
+            LEFT JOIN track_likes TL
+            ON T.id = TL.track_id
+            WHERE T.is_visible AND T.upload_status = 'uploaded'
+            GROUP BY T.id
+            ORDER BY
+                COUNT(TL.user_id) FILTER (
+                    WHERE TL.created_at > NOW() - INTERVAL '7 days'
+                ) DESC,
+                T.play_count DESC,
+                T.id DESC
+            LIMIT $2;"#,
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn get_recommended_tracks(
+        &self,
+        user_id: i64,
+        limit: i64,
+    ) -> sqlx::Result<Vec<BasicTrackData>> {
+        sqlx::query_as!(
+            BasicTrackData,
+            r#"
+            WITH top_categories AS (
+                SELECT TC.category_id
+                FROM listening_history LH
+                JOIN track_categories TC
+                ON TC.track_id = LH.track_id
+                WHERE LH.user_id = $1
+                GROUP BY TC.category_id
+                ORDER BY COUNT(*) DESC, TC.category_id
+                LIMIT 5
+            )
+            SELECT
+                T.id,
+                T.title,
+                T.thumbnail_id,
+                T.duration_seconds,
+                T.play_count,
+                COUNT(TL.user_id) AS "like_count!",
+                COALESCE(BOOL_OR(TL.user_id = $1), FALSE) AS "is_liked!",
+                T.upload_status,
+                T.uploader_id,
+                T.created_at,
+                T.is_visible
+            FROM tracks T
+            LEFT JOIN track_likes TL
+            ON T.id = TL.track_id
+            WHERE T.is_visible
+                  AND T.upload_status = 'uploaded'
+                  AND T.id IN (
+                      SELECT TC.track_id
+                      FROM track_categories TC
+                      JOIN top_categories C
+                      ON C.category_id = TC.category_id
+                  )
+            GROUP BY T.id
+            ORDER BY
+                COUNT(TL.user_id) FILTER (
+                    WHERE TL.created_at > NOW() - INTERVAL '7 days'
+                ) DESC,
+                T.play_count DESC,
+                T.id DESC
+            LIMIT $2;"#,
+            user_id,
             limit,
         )
         .fetch_all(&self.pool)

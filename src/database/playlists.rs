@@ -54,10 +54,15 @@ pub trait PlaylistsDb {
         last_id: Option<i64>,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<PlaylistSearchData>>;
-    async fn get_recent_user_playlists(
+    async fn get_recent_playlists(
         &self,
-        user_id: i64,
+        user_ids: &[i64],
         last_id: Option<i64>,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>>;
+    async fn get_trending_playlists(
+        &self,
         limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>>;
@@ -522,9 +527,9 @@ impl PlaylistsDb for CatalogDb {
             .collect())
     }
 
-    async fn get_recent_user_playlists(
+    async fn get_recent_playlists(
         &self,
-        user_id: i64,
+        user_ids: &[i64],
         last_id: Option<i64>,
         limit: i64,
         requester_id: Option<i64>,
@@ -540,7 +545,7 @@ impl PlaylistsDb for CatalogDb {
                     P.created_at,
                     P.is_visible
                 FROM playlists P
-                WHERE P.uploader_id = $1
+                WHERE P.uploader_id IN (SELECT * FROM UNNEST($1::bigint[]))
                       AND P.id < $2
                       AND (P.uploader_id = $3 OR P.is_visible)
                 ORDER BY P.id DESC
@@ -598,8 +603,89 @@ impl PlaylistsDb for CatalogDb {
             LEFT JOIN thumbnails TH
             ON TH.id = P.id
             ORDER BY P.id DESC;"#,
-            user_id,
+            user_ids,
             last_id.unwrap_or(i64::MAX),
+            requester_id,
+            limit,
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn get_trending_playlists(
+        &self,
+        limit: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>> {
+        sqlx::query_as!(
+            BasicPlaylistData,
+            r#"
+            WITH page AS (
+                SELECT
+                    P.id,
+                    P.name,
+                    P.uploader_id,
+                    P.created_at,
+                    P.is_visible,
+                    COUNT(PL.user_id) like_count,
+                    COALESCE(BOOL_OR(PL.user_id = $1), FALSE) is_liked,
+                    ROW_NUMBER() OVER (
+                        ORDER BY
+                            COUNT(PL.user_id) FILTER (
+                                WHERE PL.created_at > NOW() - INTERVAL '7 days'
+                            ) DESC,
+                            COUNT(PL.user_id) DESC,
+                            P.id DESC
+                    ) ranking_id
+                FROM playlists P
+                LEFT JOIN playlist_likes PL
+                ON PL.playlist_id = P.id
+                WHERE P.is_visible
+                GROUP BY P.id
+                ORDER BY ranking_id
+                LIMIT $2
+            ), stats AS (
+                SELECT
+                    P.id,
+                    COUNT(T.id) tracks_count,
+                    COALESCE(SUM(T.duration_seconds), 0)::bigint total_duration_seconds
+                FROM page P
+                LEFT JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                LEFT JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND (T.uploader_id = $1 OR T.is_visible)
+                GROUP BY P.id
+            ), thumbnails AS (
+                SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
+                FROM page P
+                JOIN playlist_tracks PT
+                ON PT.playlist_id = P.id
+                JOIN tracks T
+                ON PT.track_id = T.id
+                   AND T.upload_status = 'uploaded'
+                   AND T.is_visible
+                WHERE T.thumbnail_id IS NOT NULL
+                ORDER BY P.id, PT.id
+            )
+            SELECT
+                P.id "id!",
+                P.name "name!",
+                P.uploader_id "uploader_id!",
+                TH.thumbnail_id "thumbnail_id?",
+                S.tracks_count "tracks_count!",
+                S.total_duration_seconds "total_duration_seconds!",
+                P.like_count "like_count!",
+                P.is_liked "is_liked!",
+                P.is_visible,
+                P.created_at
+            FROM page P
+            JOIN stats S
+            ON S.id = P.id
+            LEFT JOIN thumbnails TH
+            ON TH.id = P.id
+            ORDER BY P.ranking_id;"#,
             requester_id,
             limit,
         )
