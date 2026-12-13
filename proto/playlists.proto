@@ -17,6 +17,12 @@ service Playlists {
     rpc SearchPlaylists(SearchReq) returns (BasicPlaylistPage);
     rpc GetRecentPlaylists(RecentActionsReq) returns (BasicPlaylistPage);
     rpc GetTrendingPlaylists(TrendingReq) returns (BasicPlaylistsData);
+    rpc RegisterPlaylistPlay(PlaylistPlayReq) returns (Empty);
+}
+
+message PlaylistPlayReq {
+    int64 playlist_id = 1;
+    optional int64 requester_id = 2;
 }
 
 message BasicPlaylistsData {

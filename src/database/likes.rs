@@ -36,7 +36,11 @@ impl LikesDb for CatalogDb {
             WITH visible AS (
                 SELECT 1
                 FROM tracks
-                WHERE id = $2 AND (uploader_id = $1 OR is_visible)
+                WHERE id = $2
+                      AND (
+                          uploader_id = $1
+                          OR (is_visible AND upload_status = 'uploaded')
+                      )
             ), deleted AS (
                 DELETE FROM track_likes
                 WHERE user_id = $1
@@ -90,7 +94,10 @@ impl LikesDb for CatalogDb {
             ON TL.track_id = T.id
             WHERE UL.user_id = $1
                   AND UL.id < $2
-                  AND (T.uploader_id = $3 OR T.is_visible)
+                  AND (
+                      T.uploader_id = $3
+                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                  )
             GROUP BY T.id, UL.id
             ORDER BY UL.id DESC
             LIMIT $4;"#,
@@ -162,6 +169,7 @@ impl LikesDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.play_count,
                     P.is_visible,
                     P.created_at
                 FROM playlist_likes UL
@@ -214,6 +222,7 @@ impl LikesDb for CatalogDb {
                 P.uploader_id "uploader_id!",
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
+                P.play_count "play_count!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
                 TH.thumbnail_id "thumbnail_id?",

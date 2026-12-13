@@ -9,8 +9,8 @@ use crate::{
         BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
         CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq,
         GetUserPlaylistsReq, PlaylistForTrackData, PlaylistId, PlaylistMembershipData,
-        PlaylistTrackPage, PlaylistsForTrackPage, PlaylistsForTrackReq, RecentActionsReq,
-        SearchReq, TogglePlaylistTrackReq, TrendingReq, UpdatePlaylistReq,
+        PlaylistPlayReq, PlaylistTrackPage, PlaylistsForTrackPage, PlaylistsForTrackReq,
+        RecentActionsReq, SearchReq, TogglePlaylistTrackReq, TrendingReq, UpdatePlaylistReq,
         playlists_server::Playlists,
     },
     services::get_page_last_id,
@@ -243,5 +243,22 @@ impl Playlists for PlaylistsService {
             .collect();
 
         Ok(Response::new(BasicPlaylistsData { playlists }))
+    }
+
+    async fn register_playlist_play(
+        &self,
+        req: Request<PlaylistPlayReq>,
+    ) -> Result<Response<Empty>, Status> {
+        let req = req.into_inner();
+
+        match self
+            .catalog_db
+            .register_playlist_play(req.playlist_id, req.requester_id)
+            .await
+        {
+            Ok(_) => Ok(Response::new(Empty {})),
+            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("playlist not found")),
+            Err(e) => Err(Status::from_error(Box::new(e))),
+        }
     }
 }

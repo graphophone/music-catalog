@@ -235,7 +235,7 @@ impl Tracks for TracksService {
             .raw_audio_storage
             .get_upload_url(&req.mime_type)
             .await
-            .map_err(|_| Status::internal("failed to upload thumbnail"))?;
+            .map_err(|_| Status::internal("failed to get audio upload url"))?;
 
         Ok(Response::new(UploadAssetData {
             upload_url,

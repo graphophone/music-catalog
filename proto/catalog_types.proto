@@ -36,6 +36,7 @@ message BasicPlaylistData {
     bool is_liked = 8;
     bool is_visible = 10;
     int64 created_at = 11;
+    int64 play_count = 12;
 }
 
 message BasicTrackData {

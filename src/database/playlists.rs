@@ -66,6 +66,11 @@ pub trait PlaylistsDb {
         limit: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<Vec<BasicPlaylistData>>;
+    async fn register_playlist_play(
+        &self,
+        playlist_id: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<()>;
 }
 
 impl PlaylistsDb for CatalogDb {
@@ -95,6 +100,7 @@ impl PlaylistsDb for CatalogDb {
                 ) thumbnail_id,
                 COUNT(T.id) "tracks_count!",
                 COALESCE(SUM(T.duration_seconds), 0)::bigint "total_duration_seconds!",
+                P.play_count,
                 (
                     SELECT COUNT(*)
                     FROM playlist_likes PL
@@ -214,6 +220,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.play_count,
                     P.created_at,
                     P.is_visible
                 FROM playlists P
@@ -263,6 +270,7 @@ impl PlaylistsDb for CatalogDb {
                 TH.thumbnail_id "thumbnail_id?",
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
+                P.play_count "play_count!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
                 P.is_visible,
@@ -315,7 +323,10 @@ impl PlaylistsDb for CatalogDb {
             ON TL.track_id = T.id
             WHERE P.id = $1
                   AND (P.uploader_id = $3 OR P.is_visible)
-                  AND (T.uploader_id = $3 OR T.is_visible)
+                  AND (
+                      T.uploader_id = $3
+                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                  )
                   AND PT.id > $2
             GROUP BY T.id, PT.id
             ORDER BY PT.id
@@ -343,7 +354,10 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON T.id = $2
                 WHERE P.id = $1
-                      AND (T.uploader_id = P.uploader_id OR T.is_visible)
+                      AND (
+                          T.uploader_id = P.uploader_id
+                          OR (T.is_visible AND T.upload_status = 'uploaded')
+                      )
             ), deleted AS (
                 DELETE FROM playlist_tracks
                 WHERE playlist_id = $1
@@ -402,7 +416,7 @@ impl PlaylistsDb for CatalogDb {
                 WHERE T.thumbnail_id IS NOT NULL
                       AND T.is_visible
                       AND T.upload_status = 'uploaded'
-                ORDER BY P.id, PT.id DESC
+                ORDER BY P.id, PT.id
             )
             SELECT
                 P.id,
@@ -437,6 +451,7 @@ impl PlaylistsDb for CatalogDb {
                         ORDER BY
                             word_similarity($1, P.name) DESC,
                             similarity($1, P.name) DESC,
+                            P.play_count DESC,
                             P.id DESC
                     ) ranking_id
                 FROM playlists P
@@ -448,6 +463,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.play_count,
                     P.created_at,
                     P.is_visible
                 FROM ranked R
@@ -498,6 +514,7 @@ impl PlaylistsDb for CatalogDb {
                 TH.thumbnail_id "thumbnail_id?",
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
+                P.play_count "play_count!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
                 P.is_visible,
@@ -542,6 +559,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.play_count,
                     P.created_at,
                     P.is_visible
                 FROM playlists P
@@ -591,6 +609,7 @@ impl PlaylistsDb for CatalogDb {
                 TH.thumbnail_id "thumbnail_id?",
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
+                P.play_count "play_count!",
                 L.like_count "like_count!",
                 L.is_liked "is_liked!",
                 P.is_visible,
@@ -625,6 +644,7 @@ impl PlaylistsDb for CatalogDb {
                     P.id,
                     P.name,
                     P.uploader_id,
+                    P.play_count,
                     P.created_at,
                     P.is_visible,
                     COUNT(PL.user_id) like_count,
@@ -634,7 +654,7 @@ impl PlaylistsDb for CatalogDb {
                             COUNT(PL.user_id) FILTER (
                                 WHERE PL.created_at > NOW() - INTERVAL '7 days'
                             ) DESC,
-                            COUNT(PL.user_id) DESC,
+                            P.play_count DESC,
                             P.id DESC
                     ) ranking_id
                 FROM playlists P
@@ -676,6 +696,7 @@ impl PlaylistsDb for CatalogDb {
                 TH.thumbnail_id "thumbnail_id?",
                 S.tracks_count "tracks_count!",
                 S.total_duration_seconds "total_duration_seconds!",
+                P.play_count "play_count!",
                 P.like_count "like_count!",
                 P.is_liked "is_liked!",
                 P.is_visible,
@@ -692,6 +713,28 @@ impl PlaylistsDb for CatalogDb {
         .fetch_all(&self.pool)
         .await
     }
+
+    async fn register_playlist_play(
+        &self,
+        playlist_id: i64,
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<()> {
+        let res = sqlx::query!(
+            r"
+            UPDATE playlists SET play_count = play_count + 1
+            WHERE id = $1 AND (uploader_id = $2 OR is_visible);",
+            playlist_id,
+            requester_id,
+        )
+        .execute(&self.pool)
+        .await?;
+
+        if res.rows_affected() == 0 {
+            return Err(sqlx::Error::RowNotFound);
+        }
+
+        Ok(())
+    }
 }
 
 pub struct BasicPlaylistData {
@@ -701,6 +744,7 @@ pub struct BasicPlaylistData {
     pub thumbnail_id: Option<String>,
     pub tracks_count: i64,
     pub total_duration_seconds: i64,
+    pub play_count: i64,
     pub like_count: i64,
     pub is_liked: bool,
     pub is_visible: bool,
@@ -716,6 +760,7 @@ macro_rules! basic_playlist_data {
             thumbnail_id: $record.thumbnail_id,
             tracks_count: $record.tracks_count,
             total_duration_seconds: $record.total_duration_seconds,
+            play_count: $record.play_count,
             like_count: $record.like_count,
             is_liked: $record.is_liked,
             is_visible: $record.is_visible,

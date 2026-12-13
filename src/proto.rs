@@ -52,6 +52,7 @@ impl BasicPlaylistData {
                 .map(|v| thumbnail_storage.prepare_asset_url(&v)),
             is_visible: playlist.is_visible,
             created_at: playlist.created_at.unix_timestamp(),
+            play_count: playlist.play_count,
         }
     }
 }

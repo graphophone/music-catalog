@@ -108,7 +108,10 @@ impl TracksDb for CatalogDb {
             ON T.id = TL.track_id
             WHERE
                 T.id IN (SELECT * FROM UNNEST($1::bigint[]))
-                AND (T.uploader_id = $2 OR T.is_visible)
+                AND (
+                    T.uploader_id = $2
+                    OR (T.is_visible AND T.upload_status = 'uploaded')
+                )
             GROUP BY T.id;"#,
             ids,
             requester_id,
@@ -144,7 +147,10 @@ impl TracksDb for CatalogDb {
                 ON T.id = TL.track_id
             WHERE T.id < $2
                   AND T.uploader_id = $1
-                  AND (T.uploader_id = $3 OR T.is_visible)
+                  AND (
+                      T.uploader_id = $3
+                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                  )
             GROUP BY T.id
             ORDER BY T.id DESC
             LIMIT $4;"#,
@@ -183,7 +189,10 @@ impl TracksDb for CatalogDb {
             LEFT JOIN track_likes TL
                 ON T.id = TL.track_id
             WHERE T.id = $1
-                  AND (T.uploader_id = $2 OR T.is_visible)
+                  AND (
+                      T.uploader_id = $2
+                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                  )
             GROUP BY T.id;"#,
             track_id,
             requester_id,
@@ -290,7 +299,8 @@ impl TracksDb for CatalogDb {
         let res = sqlx::query!(
             r"
             DELETE FROM tracks
-            WHERE id = $1 AND (upload_status = 'uploaded' OR upload_status = 'upload_failed')
+            WHERE id = $1
+                  AND upload_status IN ('uploaded', 'upload_failed', 'audio_not_uploaded')
             RETURNING id, thumbnail_id, audio_id, raw_audio_id;",
             track_id,
         )
@@ -509,11 +519,15 @@ impl TracksDb for CatalogDb {
                         ORDER BY
                             word_similarity($1, T.title) DESC,
                             similarity($1, T.title) DESC,
+                            T.play_count DESC,
                             T.id DESC
                     ) ranking_id
                 FROM tracks T
                 WHERE $1 <% T.title
-                      AND (T.uploader_id = $4 OR T.is_visible)
+                      AND (
+                          T.uploader_id = $4
+                          OR (T.is_visible AND T.upload_status = 'uploaded')
+                      )
             ), page AS (
                 SELECT R.id, R.ranking_id
                 FROM ranked R
