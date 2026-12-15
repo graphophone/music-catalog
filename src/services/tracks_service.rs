@@ -12,6 +12,24 @@ use tonic::{Request, Response, Status};
 
 const ALLOWED_AUDIO_TYPES: [&'static str; 3] = ["audio/mpeg", "audio/wav", "audio/flac"];
 
+fn check_upload_owner(image_id: &str, user_id: i64) -> Result<(), Status> {
+    let owner_id = image_id.split("/").next().map(|v| v.parse::<i64>());
+    let owner_id = match owner_id {
+        Some(v) => {
+            if let Ok(id) = v {
+                id
+            } else {
+                return Err(Status::invalid_argument("invalid arg"));
+            }
+        }
+        None => return Err(Status::invalid_argument("invalid arg")),
+    };
+    if user_id != owner_id {
+        return Err(Status::unauthenticated("not owner"));
+    }
+    Ok(())
+}
+
 pub struct TracksService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
@@ -107,7 +125,7 @@ impl Tracks for TracksService {
 
         let (upload_url, id) = self
             .thumbnail_storage
-            .get_upload_url(&req.mime_type)
+            .get_upload_url(&req.mime_type, req.user_id)
             .await
             .map_err(|_| Status::internal("failed to upload thumbnail"))?;
 
@@ -122,6 +140,7 @@ impl Tracks for TracksService {
         req: Request<NotifyUploadAssetReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+        check_upload_owner(&req.asset_id, req.user_id)?;
 
         let old_thumbnail_id = self
             .catalog_db
@@ -233,7 +252,7 @@ impl Tracks for TracksService {
 
         let (upload_url, id) = self
             .raw_audio_storage
-            .get_upload_url(&req.mime_type)
+            .get_upload_url(&req.mime_type, req.user_id)
             .await
             .map_err(|_| Status::internal("failed to get audio upload url"))?;
 
@@ -248,6 +267,7 @@ impl Tracks for TracksService {
         req: Request<NotifyUploadAssetReq>,
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+        check_upload_owner(&req.asset_id, req.user_id)?;
 
         self.catalog_db
             .update_raw_audio(req.track_id, &req.asset_id)

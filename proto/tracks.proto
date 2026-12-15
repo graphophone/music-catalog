@@ -85,7 +85,7 @@ message UpdateTrackReq {
 }
 
 message UploadAssetReq {
-    int64 track_id = 1;
+    int64 user_id = 1;
     string mime_type = 2;
 }
 
@@ -96,6 +96,7 @@ message UploadAssetData {
 
 message NotifyUploadAssetReq {
     int64 track_id = 1;
+    int64 user_id = 3;
     string asset_id = 2;
 }
 

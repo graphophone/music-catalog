@@ -56,14 +56,14 @@ impl AssetStorage {
         format!("{}/{id}", self.bucket.clone())
     }
 
-    pub async fn get_upload_url(&self, mime_type: &str) -> Result<(String, String)> {
+    pub async fn get_upload_url(&self, mime_type: &str, owner_id: i64) -> Result<(String, String)> {
         let split = mime_type.split("/");
         let file_type = match split.skip(1).next() {
             Some(v) => v.to_string(),
             None => return Err(anyhow::Error::msg("failed to parse mime_type")),
         };
         let id = Uuid::new_v4().to_string();
-        let id = format!("{}.{}", id, file_type);
+        let id = format!("{}/{}.{}", owner_id, id, file_type);
         let put_request = self
             .offline_client
             .put_object()

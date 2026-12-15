@@ -27,7 +27,11 @@ pub mod services;
 
 pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::DEBUG)
+        .with_max_level(if cfg!(debug_assertions) {
+            tracing::Level::DEBUG
+        } else {
+            tracing::Level::INFO
+        })
         .init();
 
     let catalog_db = Arc::new(CatalogDb::build(&conf).await?);
