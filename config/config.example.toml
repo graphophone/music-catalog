@@ -17,4 +17,5 @@ hls_audio_bucket = "hls-audio"
 
 [rabbitmq]
 addr = "amqp://admin:secure_password@rabbitmq:5672"
-queue = "audio"
+processing_requests_queue = "audio_processing_requests"
+processing_finished_queue = "audio_processing_finished"

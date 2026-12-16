@@ -41,5 +41,6 @@ pub struct RustfsConfig {
 #[derive(Debug, Deserialize)]
 pub struct RabbitmqConfig {
     pub addr: String,
-    pub queue: String,
+    pub processing_requests_queue: String,
+    pub processing_finished_queue: String,
 }

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use crate::asset_storage::AssetStorage;
-use crate::audio_processing_queue::AudioProcessingQueue;
 use crate::database;
 use crate::database::CatalogDb;
 use crate::database::tracks::TracksDb;
+use crate::message_queue::ProcessingRequestsPublisher;
 use crate::proto::tracks_server::Tracks;
 use crate::proto::*;
 use crate::services::get_page_last_id;
@@ -35,7 +35,7 @@ pub struct TracksService {
     thumbnail_storage: Arc<AssetStorage>,
     raw_audio_storage: Arc<AssetStorage>,
     hls_storage: Arc<AssetStorage>,
-    audio_processing_queue: Arc<AudioProcessingQueue>,
+    processing_requests_publisher: Arc<ProcessingRequestsPublisher>,
 }
 
 impl TracksService {
@@ -44,14 +44,14 @@ impl TracksService {
         thumbnail_storage: Arc<AssetStorage>,
         raw_audio_storage: Arc<AssetStorage>,
         hls_storage: Arc<AssetStorage>,
-        audio_processing_queue: Arc<AudioProcessingQueue>,
+        processing_requests_publisher: Arc<ProcessingRequestsPublisher>,
     ) -> anyhow::Result<TracksService> {
         Ok(TracksService {
             catalog_db,
             thumbnail_storage,
             raw_audio_storage,
             hls_storage,
-            audio_processing_queue,
+            processing_requests_publisher,
         })
     }
 }
@@ -275,7 +275,7 @@ impl Tracks for TracksService {
             .map_err(|_| Status::internal("failed to set raw audio"))?;
 
         let res = self
-            .audio_processing_queue
+            .processing_requests_publisher
             .send_audio_processing_request(req.track_id, &req.asset_id)
             .await
             .map_err(|e| {

@@ -902,6 +902,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-s3",
  "config",
+ "futures-lite",
  "jsonwebtoken",
  "lapin",
  "prost",

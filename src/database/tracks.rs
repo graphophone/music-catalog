@@ -24,17 +24,13 @@ pub trait TracksDb {
         &self,
         track_id: i64,
         data: &LinkAudioData,
-    ) -> Result<Option<String>, sqlx::Error>;
+    ) -> sqlx::Result<Option<String>>;
     async fn register_play(
         &self,
         track_id: i64,
         requester_id: Option<i64>,
     ) -> Result<String, sqlx::Error>;
-    async fn update_upload_status(
-        &self,
-        track_id: i64,
-        new_status: &str,
-    ) -> Result<(), sqlx::Error>;
+    async fn update_upload_status(&self, track_id: i64, new_status: &str) -> sqlx::Result<()>;
     async fn update_raw_audio(&self, track_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error>;
     async fn get_user_tracks(
         &self,
@@ -321,7 +317,7 @@ impl TracksDb for CatalogDb {
         &self,
         track_id: i64,
         data: &LinkAudioData,
-    ) -> Result<Option<String>, sqlx::Error> {
+    ) -> sqlx::Result<Option<String>> {
         sqlx::query_scalar!(
             r"
             UPDATE tracks SET
@@ -396,15 +392,12 @@ impl TracksDb for CatalogDb {
         Ok(audio_id)
     }
 
-    async fn update_upload_status(
-        &self,
-        track_id: i64,
-        new_status: &str,
-    ) -> Result<(), sqlx::Error> {
+    async fn update_upload_status(&self, track_id: i64, new_status: &str) -> sqlx::Result<()> {
         let res = sqlx::query!(
             r"
             UPDATE tracks SET upload_status = $2
-            WHERE id = $1;",
+            WHERE id = $1 AND
+            ($2 != 'upload_failed' OR upload_status = 'waiting_for_processing');",
             track_id,
             new_status,
         )

@@ -5,23 +5,24 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     asset_storage::AssetStorage,
-    audio_processing_queue::AudioProcessingQueue,
     database::CatalogDb,
+    message_queue::{
+        ProcessingRequestsPublisher, build_processing_finished_consumer, handle_processing_finished,
+    },
     proto::{
-        audio_processing_server::AudioProcessingServer, categories_server::CategoriesServer,
-        likes_server::LikesServer, playlists_server::PlaylistsServer, tracks_server::TracksServer,
+        categories_server::CategoriesServer, likes_server::LikesServer,
+        playlists_server::PlaylistsServer, tracks_server::TracksServer,
     },
     services::{
-        audio_processing_service::AudioProcessingService, categories_service::CategoriesService,
-        likes_service::LikesService, playlists_service::PlaylistsService,
-        tracks_service::TracksService,
+        categories_service::CategoriesService, likes_service::LikesService,
+        playlists_service::PlaylistsService, tracks_service::TracksService,
     },
 };
 
 mod asset_storage;
-pub mod audio_processing_queue;
 pub mod config;
 mod database;
+pub mod message_queue;
 mod proto;
 pub mod services;
 
@@ -34,8 +35,22 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         })
         .init();
 
+    let rabbitmq_conn = lapin::Connection::connect(
+        &conf.rabbitmq.addr,
+        lapin::ConnectionProperties::default().enable_auto_recover(),
+    )
+    .await
+    .expect("failed to connect to rabbitmq");
+    let processing_requests_publisher = Arc::new(
+        ProcessingRequestsPublisher::build(
+            &rabbitmq_conn,
+            conf.rabbitmq.processing_requests_queue.clone().into(),
+        )
+        .await?,
+    );
+
     let catalog_db = Arc::new(CatalogDb::build(&conf).await?);
-    let audio_processing_queue = Arc::new(AudioProcessingQueue::build(&conf.rabbitmq).await?);
+
     let (thumbnail_storage, raw_audio_storage, hls_storage) = tokio::try_join!(
         AssetStorage::build(conf.rustfs.thumbnail_bucket.clone(), &conf.rustfs),
         AssetStorage::build(conf.rustfs.raw_audio_bucket.clone(), &conf.rustfs),
@@ -47,21 +62,35 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         Arc::new(hls_storage),
     );
 
+    let processing_finished_db = Arc::clone(&catalog_db);
+    let processing_finished_storage = Arc::clone(&raw_audio_storage);
+    let processing_finished_consumer = build_processing_finished_consumer(
+        &rabbitmq_conn,
+        conf.rabbitmq.processing_finished_queue.clone().into(),
+    )
+    .await?;
+    tokio::spawn(async move {
+        handle_processing_finished(
+            processing_finished_consumer,
+            processing_finished_db,
+            processing_finished_storage,
+        )
+        .await
+    });
+
     let addr: SocketAddr = "0.0.0.0:8080".parse()?;
     let tracks_service = TracksService::build(
         Arc::clone(&catalog_db),
         Arc::clone(&thumbnail_storage),
         Arc::clone(&raw_audio_storage),
         Arc::clone(&hls_storage),
-        audio_processing_queue,
+        processing_requests_publisher,
     )
     .await?;
     let categories_service = CategoriesService::new(Arc::clone(&catalog_db));
     let likes_service = LikesService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
     let playlists_service =
         PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
-    let audio_processing_service =
-        AudioProcessingService::new(Arc::clone(&catalog_db), Arc::clone(&raw_audio_storage));
 
     println!("serving catalog grpc api: {}", &addr);
     Server::builder()
@@ -69,7 +98,6 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         .add_service(TracksServer::new(tracks_service))
         .add_service(CategoriesServer::new(categories_service))
         .add_service(LikesServer::new(likes_service))
-        .add_service(AudioProcessingServer::new(audio_processing_service))
         .add_service(PlaylistsServer::new(playlists_service))
         .serve(addr)
         .await?;
