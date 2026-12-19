@@ -6,6 +6,7 @@ import "catalog_types.proto";
 
 service Playlists {
     rpc GetBasicPlaylist(GetPlaylistReq) returns (BasicPlaylistData);
+    rpc GetBasicPlaylists(GetBasicPlaylistsReq) returns (BasicPlaylistsData);
     rpc CreatePlaylist(CreatePlaylistReq) returns (PlaylistId);
     rpc DeletePlaylist(PlaylistId) returns (Empty);
     rpc CheckOwner(CheckPlaylistOwnerReq) returns (Empty);
@@ -53,6 +54,11 @@ message CreatePlaylistReq {
 
 message GetPlaylistReq {
     int64 playlist_id = 1;
+    optional int64 requester_id = 2;
+}
+
+message GetBasicPlaylistsReq {
+    repeated int64 playlist_ids = 1;
     optional int64 requester_id = 2;
 }
 

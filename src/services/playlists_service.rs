@@ -7,11 +7,11 @@ use crate::{
     database::{CatalogDb, playlists::PlaylistsDb},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
-        CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetPlaylistReq, GetPlaylistTracksReq,
-        GetUserPlaylistsReq, PlaylistForTrackData, PlaylistId, PlaylistMembershipData,
-        PlaylistPlayReq, PlaylistTrackPage, PlaylistsForTrackPage, PlaylistsForTrackReq,
-        RecentActionsReq, SearchReq, TogglePlaylistTrackReq, TrendingReq, UpdatePlaylistReq,
-        playlists_server::Playlists,
+        CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetBasicPlaylistsReq, GetPlaylistReq,
+        GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistForTrackData, PlaylistId,
+        PlaylistMembershipData, PlaylistPlayReq, PlaylistTrackPage, PlaylistsForTrackPage,
+        PlaylistsForTrackReq, RecentActionsReq, SearchReq, TogglePlaylistTrackReq, TrendingReq,
+        UpdatePlaylistReq, playlists_server::Playlists,
     },
     services::get_page_last_id,
 };
@@ -63,6 +63,24 @@ impl Playlists for PlaylistsService {
             playlist,
             &self.thumbnail_storage,
         )))
+    }
+
+    async fn get_basic_playlists(
+        &self,
+        req: Request<GetBasicPlaylistsReq>,
+    ) -> Result<Response<BasicPlaylistsData>, Status> {
+        let req = req.into_inner();
+
+        let playlists = self
+            .catalog_db
+            .get_basic_playlists(&req.playlist_ids, req.requester_id)
+            .await
+            .map_err(|_| Status::internal("failed to get playlists"))?
+            .into_iter()
+            .map(|v| BasicPlaylistData::from_db(v, &self.thumbnail_storage))
+            .collect();
+
+        Ok(Response::new(BasicPlaylistsData { playlists }))
     }
 
     async fn delete_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {

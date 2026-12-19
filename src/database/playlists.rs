@@ -12,6 +12,11 @@ pub trait PlaylistsDb {
         playlist_id: i64,
         requester_id: Option<i64>,
     ) -> sqlx::Result<BasicPlaylistData>;
+    async fn get_basic_playlists(
+        &self,
+        ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>>;
     async fn create_playlist(
         &self,
         name: &str,
@@ -127,6 +132,62 @@ impl PlaylistsDb for CatalogDb {
             requester_id,
         )
         .fetch_one(&self.pool)
+        .await
+    }
+
+    async fn get_basic_playlists(
+        &self,
+        ids: &[i64],
+        requester_id: Option<i64>,
+    ) -> sqlx::Result<Vec<BasicPlaylistData>> {
+        sqlx::query_as!(
+            BasicPlaylistData,
+            r#"
+            SELECT
+                P.id,
+                P.name,
+                P.uploader_id,
+                (
+                    SELECT T.thumbnail_id
+                    FROM playlist_tracks PT
+                    JOIN tracks T
+                    ON PT.track_id = T.id
+                    WHERE PT.playlist_id = P.id
+                          AND T.upload_status = 'uploaded'
+                          AND T.is_visible
+                          AND T.thumbnail_id IS NOT NULL
+                    ORDER BY PT.id
+                    LIMIT 1
+                ) thumbnail_id,
+                COUNT(T.id) "tracks_count!",
+                COALESCE(SUM(T.duration_seconds), 0)::bigint "total_duration_seconds!",
+                P.play_count,
+                (
+                    SELECT COUNT(*)
+                    FROM playlist_likes PL
+                    WHERE PL.playlist_id = P.id
+                ) "like_count!",
+                EXISTS (
+                    SELECT 1
+                    FROM playlist_likes PL
+                    WHERE PL.playlist_id = P.id AND PL.user_id = $2
+                ) "is_liked!",
+                P.is_visible,
+                P.created_at
+            FROM playlists P
+            LEFT JOIN playlist_tracks PT
+            ON PT.playlist_id = P.id
+            LEFT JOIN tracks T
+            ON PT.track_id = T.id
+               AND T.upload_status = 'uploaded'
+               AND (T.uploader_id = $2 OR T.is_visible)
+            WHERE P.id IN (SELECT * FROM UNNEST($1::bigint[]))
+                  AND (P.uploader_id = $2 OR P.is_visible)
+            GROUP BY P.id;"#,
+            ids,
+            requester_id,
+        )
+        .fetch_all(&self.pool)
         .await
     }
 
