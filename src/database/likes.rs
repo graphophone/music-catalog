@@ -7,7 +7,11 @@ use crate::database::{
 };
 
 pub trait LikesDb {
-    async fn toggle_track_like(&self, user_id: i64, track_id: i64) -> Result<bool, sqlx::Error>;
+    async fn toggle_track_like(
+        &self,
+        user_id: i64,
+        track_id: i64,
+    ) -> Result<ToggleLikeData, sqlx::Error>;
     async fn get_user_liked_tracks(
         &self,
         user_id: i64,
@@ -19,7 +23,7 @@ pub trait LikesDb {
         &self,
         user_id: i64,
         playlist_id: i64,
-    ) -> Result<bool, sqlx::Error>;
+    ) -> Result<ToggleLikeData, sqlx::Error>;
     async fn get_user_liked_playlists(
         &self,
         user_id: i64,
@@ -30,11 +34,16 @@ pub trait LikesDb {
 }
 
 impl LikesDb for CatalogDb {
-    async fn toggle_track_like(&self, user_id: i64, track_id: i64) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar!(
+    async fn toggle_track_like(
+        &self,
+        user_id: i64,
+        track_id: i64,
+    ) -> Result<ToggleLikeData, sqlx::Error> {
+        sqlx::query_as!(
+            ToggleLikeData,
             r#"
             WITH visible AS (
-                SELECT 1
+                SELECT uploader_id
                 FROM tracks
                 WHERE id = $2
                       AND (
@@ -55,7 +64,9 @@ impl LikesDb for CatalogDb {
                 ON CONFLICT (track_id, user_id) DO NOTHING
                 RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!"
+            SELECT
+                EXISTS (SELECT 1 FROM inserted) AS "is_liked!",
+                uploader_id AS "uploader_id!"
             FROM visible;"#,
             user_id,
             track_id
@@ -123,11 +134,12 @@ impl LikesDb for CatalogDb {
         &self,
         user_id: i64,
         playlist_id: i64,
-    ) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar!(
+    ) -> Result<ToggleLikeData, sqlx::Error> {
+        sqlx::query_as!(
+            ToggleLikeData,
             r#"
             WITH visible AS (
-                SELECT 1
+                SELECT uploader_id
                 FROM playlists
                 WHERE id = $2 AND (uploader_id = $1 OR is_visible)
             ), deleted AS (
@@ -144,7 +156,9 @@ impl LikesDb for CatalogDb {
                 ON CONFLICT (playlist_id, user_id) DO NOTHING
                 RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_liked!"
+            SELECT
+                EXISTS (SELECT 1 FROM inserted) AS "is_liked!",
+                uploader_id AS "uploader_id!"
             FROM visible;"#,
             user_id,
             playlist_id
@@ -265,4 +279,9 @@ pub struct LikedPlaylistData {
     pub like_id: i64,
     pub liked_at: OffsetDateTime,
     pub playlist: BasicPlaylistData,
+}
+
+pub struct ToggleLikeData {
+    pub is_liked: bool,
+    pub uploader_id: i64,
 }

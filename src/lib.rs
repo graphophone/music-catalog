@@ -7,7 +7,8 @@ use crate::{
     asset_storage::AssetStorage,
     database::CatalogDb,
     message_queue::{
-        ProcessingRequestsPublisher, build_processing_finished_consumer, handle_processing_finished,
+        NotificationsPublisher, ProcessingRequestsPublisher, build_processing_finished_consumer,
+        handle_processing_finished,
     },
     proto::{
         categories_server::CategoriesServer, likes_server::LikesServer,
@@ -45,6 +46,13 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         ProcessingRequestsPublisher::build(
             &rabbitmq_conn,
             conf.rabbitmq.processing_requests_queue.clone().into(),
+        )
+        .await?,
+    );
+    let notifications_publisher = Arc::new(
+        NotificationsPublisher::build(
+            &rabbitmq_conn,
+            conf.rabbitmq.notifications_queue.clone().into(),
         )
         .await?,
     );
@@ -88,7 +96,11 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     )
     .await?;
     let categories_service = CategoriesService::new(Arc::clone(&catalog_db));
-    let likes_service = LikesService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
+    let likes_service = LikesService::new(
+        Arc::clone(&catalog_db),
+        Arc::clone(&thumbnail_storage),
+        notifications_publisher,
+    );
     let playlists_service =
         PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
 

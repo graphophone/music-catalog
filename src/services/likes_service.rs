@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, likes::LikesDb},
+    message_queue::{NotificationMessage, NotificationsPublisher},
     proto::{
         GetUserLikedReq, LikeData, LikedPlaylistData, LikedPlaylistsPage, LikedTrackData,
         LikedTracksPage, TogglePlaylistLikeReq, ToggleTrackLikeReq, likes_server::Likes,
@@ -14,13 +15,19 @@ use tonic::{Request, Response, Status, async_trait};
 pub struct LikesService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
+    notifications_publisher: Arc<NotificationsPublisher>,
 }
 
 impl LikesService {
-    pub fn new(catalog_db: Arc<CatalogDb>, thumbnail_storage: Arc<AssetStorage>) -> Self {
+    pub fn new(
+        catalog_db: Arc<CatalogDb>,
+        thumbnail_storage: Arc<AssetStorage>,
+        notifications_publisher: Arc<NotificationsPublisher>,
+    ) -> Self {
         LikesService {
             catalog_db,
             thumbnail_storage,
+            notifications_publisher,
         }
     }
 }
@@ -32,14 +39,30 @@ impl Likes for LikesService {
         req: Request<ToggleTrackLikeReq>,
     ) -> Result<Response<LikeData>, Status> {
         let req = req.into_inner();
-        match self
+        let like = self
             .catalog_db
             .toggle_track_like(req.user_id, req.track_id)
             .await
-        {
-            Ok(is_liked) => Ok(Response::new(LikeData { is_liked })),
-            Err(e) => Err(Status::from_error(Box::new(e))),
+            .map_err(|e| Status::from_error(Box::new(e)))?;
+
+        if like.is_liked {
+            let res = self
+                .notifications_publisher
+                .send_notification(NotificationMessage {
+                    recipient_id: like.uploader_id,
+                    actor_id: req.user_id,
+                    notification_type: "track_like".to_string(),
+                    entity_id: req.track_id,
+                })
+                .await;
+            if let Err(e) = res {
+                tracing::error!("failed to send track like notification: {e}");
+            }
         }
+
+        Ok(Response::new(LikeData {
+            is_liked: like.is_liked,
+        }))
     }
 
     async fn get_user_liked_tracks(
@@ -73,13 +96,30 @@ impl Likes for LikesService {
     ) -> Result<Response<LikeData>, Status> {
         let req = req.into_inner();
 
-        let is_liked = self
+        let like = self
             .catalog_db
             .toggle_playlist_like(req.user_id, req.playlist_id)
             .await
             .map_err(|_| Status::internal("failed to toggle playlist like"))?;
 
-        Ok(Response::new(LikeData { is_liked }))
+        if like.is_liked {
+            let res = self
+                .notifications_publisher
+                .send_notification(NotificationMessage {
+                    recipient_id: like.uploader_id,
+                    actor_id: req.user_id,
+                    notification_type: "playlist_like".to_string(),
+                    entity_id: req.playlist_id,
+                })
+                .await;
+            if let Err(e) = res {
+                tracing::error!("failed to send playlist like notification: {e}");
+            }
+        }
+
+        Ok(Response::new(LikeData {
+            is_liked: like.is_liked,
+        }))
     }
 
     async fn get_user_liked_playlists(
