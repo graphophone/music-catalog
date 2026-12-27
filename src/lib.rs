@@ -1,11 +1,13 @@
 use std::{error::Error, net::SocketAddr, sync::Arc};
 
+use tokio::net::TcpListener;
 use tonic::transport::Server;
 use tower_http::trace::TraceLayer;
 
 use crate::{
     asset_storage::AssetStorage,
     database::CatalogDb,
+    http::create_router,
     message_queue::{
         NotificationsPublisher, ProcessingRequestsPublisher, build_processing_finished_consumer,
         handle_processing_finished,
@@ -23,6 +25,7 @@ use crate::{
 mod asset_storage;
 pub mod config;
 mod database;
+mod http;
 pub mod message_queue;
 mod proto;
 pub mod services;
@@ -103,6 +106,9 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     );
     let playlists_service =
         PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
+
+    let http_listener = TcpListener::bind("0.0.0.0:8081").await?;
+    tokio::spawn(async move { axum::serve(http_listener, create_router(catalog_db)).await });
 
     println!("serving catalog grpc api: {}", &addr);
     Server::builder()

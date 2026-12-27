@@ -19,6 +19,6 @@ COPY --from=build /app/target/release/catalog .
 COPY migrations migrations
 COPY config config
 
-EXPOSE 8080
+EXPOSE 8080 8081
 
 CMD ["./catalog"]
