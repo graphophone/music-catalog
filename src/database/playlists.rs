@@ -431,9 +431,8 @@ impl PlaylistsDb for CatalogDb {
                 WHERE EXISTS (SELECT 1 FROM visible)
                       AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT DO NOTHING
-                RETURNING 1
             )
-            SELECT EXISTS (SELECT 1 FROM inserted) AS "is_added!"
+            SELECT NOT EXISTS (SELECT 1 FROM deleted) AS "is_added!"
             FROM visible;"#,
             playlist_id,
             track_id,

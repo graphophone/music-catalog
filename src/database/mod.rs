@@ -5,6 +5,7 @@ use crate::config::Config;
 pub mod categories;
 pub mod likes;
 pub mod playlists;
+pub mod reports;
 pub mod tracks;
 
 #[derive(Clone)]

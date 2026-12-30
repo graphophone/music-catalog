@@ -62,10 +62,9 @@ impl LikesDb for CatalogDb {
                 WHERE EXISTS (SELECT 1 FROM visible)
                       AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT (track_id, user_id) DO NOTHING
-                RETURNING 1
             )
             SELECT
-                EXISTS (SELECT 1 FROM inserted) AS "is_liked!",
+                NOT EXISTS (SELECT 1 FROM deleted) AS "is_liked!",
                 uploader_id AS "uploader_id!"
             FROM visible;"#,
             user_id,
@@ -154,10 +153,9 @@ impl LikesDb for CatalogDb {
                 WHERE EXISTS (SELECT 1 FROM visible)
                       AND NOT EXISTS (SELECT 1 FROM deleted)
                 ON CONFLICT (playlist_id, user_id) DO NOTHING
-                RETURNING 1
             )
             SELECT
-                EXISTS (SELECT 1 FROM inserted) AS "is_liked!",
+                NOT EXISTS (SELECT 1 FROM deleted) AS "is_liked!",
                 uploader_id AS "uploader_id!"
             FROM visible;"#,
             user_id,

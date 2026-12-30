@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     duration_seconds BIGINT,
     raw_audio_id TEXT,
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
+    banned_by_report_id BIGINT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
@@ -93,3 +94,46 @@ CREATE TABLE IF NOT EXISTS listening_history (
 
 CREATE INDEX idx_listening_history
 ON listening_history (user_id, track_id);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id BIGSERIAL PRIMARY KEY,
+    track_id BIGINT NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+    reported_by BIGINT,
+    category VARCHAR(30) NOT NULL,
+    cancelled_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_reports_track_id
+ON reports (track_id, reported_by)
+WHERE cancelled_at IS NULL;
+
+CREATE INDEX idx_reports_reported_by
+ON reports (reported_by, id);
+
+CREATE TABLE IF NOT EXISTS report_decisions (
+    report_id BIGINT PRIMARY KEY REFERENCES reports (id) ON DELETE CASCADE,
+    admin_email TEXT NOT NULL,
+    decision VARCHAR(30) NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE VIEW reports_with_status AS
+SELECT
+    R.id,
+    R.track_id,
+    R.reported_by,
+    R.category,
+    R.created_at,
+    D.admin_email,
+    D.reason,
+    D.created_at decided_at,
+    CASE
+        WHEN D.decision IS NOT NULL THEN D.decision
+        WHEN R.cancelled_at IS NOT NULL THEN 'cancelled'
+        ELSE 'pending'
+    END status
+FROM reports R
+LEFT JOIN report_decisions D
+ON D.report_id = R.id;

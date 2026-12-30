@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package catalog;
+
+import "catalog_types.proto";
+
+service Reports {
+    rpc CreateReport(CreateReportReq) returns (Empty);
+    rpc CancelReport(CancelReportReq) returns (Empty);
+    rpc GetUserReports(GetUserReportsReq) returns (ReportsPage);
+    rpc GetBanReason(TrackId) returns (BanReasonData);
+    rpc GetReports(GetReportsReq) returns (ReportsPage);
+    rpc ApproveReport(ReportDecisionReq) returns (Empty);
+    rpc DismissReport(ReportDecisionReq) returns (Empty);
+}
+
+message CreateReportReq {
+    int64 track_id = 1;
+    int64 user_id = 2;
+    string category = 3;
+}
+
+message CancelReportReq {
+    int64 report_id = 1;
+    int64 user_id = 2;
+}
+
+message GetUserReportsReq {
+    int64 user_id = 1;
+    optional string status = 2;
+    int64 page = 3;
+    int64 limit = 4;
+}
+
+message BanReasonData {
+    string category = 1;
+    string reason = 2;
+}
+
+message GetReportsReq {
+    optional string status = 1;
+    optional string search_token = 2;
+    int64 page = 3;
+    int64 limit = 4;
+}
+
+message ReportsPage {
+    int64 total_count = 1;
+    repeated ReportData reports = 2;
+}
+
+message ReportData {
+    int64 report_id = 1;
+    int64 track_id = 2;
+    string track_title = 3;
+    string category = 4;
+    string status = 5;
+    optional ReportDecisionData decision = 6;
+    int64 created_at = 7;
+}
+
+message ReportDecisionData {
+    optional string admin_email = 1;
+    string reason = 2;
+    int64 created_at = 3;
+}
+
+message ReportDecisionReq {
+    int64 report_id = 1;
+    string admin_email = 2;
+    string reason = 3;
+}

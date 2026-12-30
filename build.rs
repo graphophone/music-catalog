@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "proto/categories.proto",
             "proto/likes.proto",
             "proto/playlists.proto",
+            "proto/reports.proto",
         ],
         &["proto"],
     )?;
