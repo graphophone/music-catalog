@@ -98,7 +98,7 @@ impl PlaylistsDb for CatalogDb {
                     ON PT.track_id = T.id
                     WHERE PT.playlist_id = P.id
                           AND T.upload_status = 'uploaded'
-                          AND T.is_visible
+                          AND T.is_listed
                           AND T.thumbnail_id IS NOT NULL
                     ORDER BY PT.id
                     LIMIT 1
@@ -124,7 +124,7 @@ impl PlaylistsDb for CatalogDb {
             LEFT JOIN tracks T
             ON PT.track_id = T.id
                AND T.upload_status = 'uploaded'
-               AND (T.uploader_id = $2 OR T.is_visible)
+               AND (T.uploader_id = $2 OR T.is_listed)
             WHERE P.id = $1
                   AND (P.uploader_id = $2 OR P.is_visible)
             GROUP BY P.id;"#,
@@ -154,7 +154,7 @@ impl PlaylistsDb for CatalogDb {
                     ON PT.track_id = T.id
                     WHERE PT.playlist_id = P.id
                           AND T.upload_status = 'uploaded'
-                          AND T.is_visible
+                          AND T.is_listed
                           AND T.thumbnail_id IS NOT NULL
                     ORDER BY PT.id
                     LIMIT 1
@@ -180,7 +180,7 @@ impl PlaylistsDb for CatalogDb {
             LEFT JOIN tracks T
             ON PT.track_id = T.id
                AND T.upload_status = 'uploaded'
-               AND (T.uploader_id = $2 OR T.is_visible)
+               AND (T.uploader_id = $2 OR T.is_listed)
             WHERE P.id IN (SELECT * FROM UNNEST($1::bigint[]))
                   AND (P.uploader_id = $2 OR P.is_visible)
             GROUP BY P.id;"#,
@@ -301,7 +301,7 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND (T.uploader_id = $3 OR T.is_visible)
+                   AND (T.uploader_id = $3 OR T.is_listed)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -311,7 +311,7 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND T.is_visible
+                   AND T.is_listed
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             ), likes AS (
@@ -386,7 +386,7 @@ impl PlaylistsDb for CatalogDb {
                   AND (P.uploader_id = $3 OR P.is_visible)
                   AND (
                       T.uploader_id = $3
-                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                      OR (T.is_listed AND T.upload_status = 'uploaded')
                   )
                   AND PT.id > $2
             GROUP BY T.id, PT.id
@@ -417,7 +417,7 @@ impl PlaylistsDb for CatalogDb {
                 WHERE P.id = $1
                       AND (
                           T.uploader_id = P.uploader_id
-                          OR (T.is_visible AND T.upload_status = 'uploaded')
+                          OR (T.is_listed AND T.upload_status = 'uploaded')
                       )
             ), deleted AS (
                 DELETE FROM playlist_tracks
@@ -474,7 +474,7 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN tracks T
                 ON PT.track_id = T.id
                 WHERE T.thumbnail_id IS NOT NULL
-                      AND T.is_visible
+                      AND T.is_listed
                       AND T.upload_status = 'uploaded'
                 ORDER BY P.id, PT.id
             )
@@ -543,7 +543,7 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND (T.uploader_id = $4 OR T.is_visible)
+                   AND (T.uploader_id = $4 OR T.is_listed)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -553,7 +553,7 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND T.is_visible
+                   AND T.is_listed
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             ), likes AS (
@@ -639,7 +639,7 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND (T.uploader_id = $3 OR T.is_visible)
+                   AND (T.uploader_id = $3 OR T.is_listed)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -649,7 +649,7 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND T.is_visible
+                   AND T.is_listed
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             ), likes AS (
@@ -735,7 +735,7 @@ impl PlaylistsDb for CatalogDb {
                 LEFT JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND (T.uploader_id = $1 OR T.is_visible)
+                   AND (T.uploader_id = $1 OR T.is_listed)
                 GROUP BY P.id
             ), thumbnails AS (
                 SELECT DISTINCT ON (P.id) P.id, T.thumbnail_id
@@ -745,7 +745,7 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON PT.track_id = T.id
                    AND T.upload_status = 'uploaded'
-                   AND T.is_visible
+                   AND T.is_listed
                 WHERE T.thumbnail_id IS NOT NULL
                 ORDER BY P.id, PT.id
             )

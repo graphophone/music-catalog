@@ -107,7 +107,7 @@ impl TracksDb for CatalogDb {
                 T.id IN (SELECT * FROM UNNEST($1::bigint[]))
                 AND (
                     T.uploader_id = $2
-                    OR (T.is_visible AND T.upload_status = 'uploaded')
+                    OR (T.is_listed AND T.upload_status = 'uploaded')
                 )
             GROUP BY T.id;"#,
             ids,
@@ -146,7 +146,7 @@ impl TracksDb for CatalogDb {
                   AND T.uploader_id = $1
                   AND (
                       T.uploader_id = $3
-                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                      OR (T.is_listed AND T.upload_status = 'uploaded')
                   )
             GROUP BY T.id
             ORDER BY T.id DESC
@@ -188,7 +188,7 @@ impl TracksDb for CatalogDb {
             WHERE T.id = $1
                   AND (
                       T.uploader_id = $2
-                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                      OR (T.is_listed AND T.upload_status = 'uploaded')
                   )
             GROUP BY T.id;"#,
             track_id,
@@ -346,7 +346,7 @@ impl TracksDb for CatalogDb {
             UPDATE tracks SET play_count = play_count + 1
             WHERE id = $1
                   AND upload_status = 'uploaded'
-                  AND (uploader_id = $2 OR is_visible)
+                  AND (uploader_id = $2 OR is_listed)
             RETURNING audio_id;",
             track_id,
             requester_id,
@@ -454,7 +454,7 @@ impl TracksDb for CatalogDb {
             FROM tracks
             WHERE id = $1
                   AND upload_status = 'uploaded'
-                  AND (uploader_id = $2 OR is_visible);",
+                  AND (uploader_id = $2 OR is_listed);",
             track_id,
             requester_id,
         )
@@ -492,7 +492,7 @@ impl TracksDb for CatalogDb {
             ON LH.track_id = T.id
             WHERE
                 LH.user_id = $1 AND LH.id < $2
-                AND (T.uploader_id = $3 OR T.is_visible)
+                AND (T.uploader_id = $3 OR T.is_listed)
             GROUP BY T.id, LH.id
             ORDER BY LH.id DESC
             LIMIT $4;"#,
@@ -536,7 +536,7 @@ impl TracksDb for CatalogDb {
                 WHERE $1 <% T.title
                       AND (
                           T.uploader_id = $4
-                          OR (T.is_visible AND T.upload_status = 'uploaded')
+                          OR (T.is_listed AND T.upload_status = 'uploaded')
                       )
             ), page AS (
                 SELECT R.id, R.ranking_id
@@ -624,7 +624,7 @@ impl TracksDb for CatalogDb {
                   AND T.id < $2
                   AND (
                       T.uploader_id = $3
-                      OR (T.is_visible AND T.upload_status = 'uploaded')
+                      OR (T.is_listed AND T.upload_status = 'uploaded')
                   )
             GROUP BY T.id
             ORDER BY T.id DESC
@@ -661,7 +661,7 @@ impl TracksDb for CatalogDb {
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
-            WHERE T.is_visible AND T.upload_status = 'uploaded'
+            WHERE T.is_listed AND T.upload_status = 'uploaded'
             GROUP BY T.id
             ORDER BY
                 COUNT(TL.user_id) FILTER (
@@ -710,7 +710,7 @@ impl TracksDb for CatalogDb {
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
-            WHERE T.is_visible
+            WHERE T.is_listed
                   AND T.upload_status = 'uploaded'
                   AND T.id IN (
                       SELECT TC.track_id

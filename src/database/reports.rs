@@ -50,9 +50,8 @@ impl ReportsDb for CatalogDb {
             FROM tracks
             WHERE id = $1
                   AND uploader_id != $2
-                  AND is_visible
-                  AND upload_status = 'uploaded'
-                  AND banned_by_report_id IS NULL;",
+                  AND is_listed
+                  AND upload_status = 'uploaded';",
             track_id,
             user_id,
             category,
@@ -197,6 +196,7 @@ impl ReportsDb for CatalogDb {
             JOIN tracks T
             ON T.id = R.track_id
             WHERE R.reported_by = $1
+                  AND T.is_visible
                   AND ($2::text IS NULL OR R.status = $2)
             ORDER BY R.id DESC
             LIMIT $3
@@ -218,9 +218,12 @@ impl ReportsDb for CatalogDb {
         sqlx::query_scalar!(
             r#"
             SELECT COUNT(*) "reports_count!"
-            FROM reports_with_status
-            WHERE reported_by = $1
-                  AND ($2::text IS NULL OR status = $2);"#,
+            FROM reports_with_status R
+            JOIN tracks T
+            ON T.id = R.track_id
+            WHERE R.reported_by = $1
+                  AND T.is_visible
+                  AND ($2::text IS NULL OR R.status = $2);"#,
             user_id,
             status,
         )

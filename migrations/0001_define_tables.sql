@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS tracks (
     raw_audio_id TEXT,
     is_visible BOOLEAN NOT NULL DEFAULT TRUE,
     banned_by_report_id BIGINT,
+    is_listed BOOLEAN NOT NULL GENERATED ALWAYS AS (
+        is_visible AND banned_by_report_id IS NULL
+    ) STORED,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
