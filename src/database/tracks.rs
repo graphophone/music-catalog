@@ -8,6 +8,7 @@ use crate::database::{
 pub trait TracksDb {
     async fn check_owner(&self, track_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn check_can_listen(&self, track_id: i64, requester_id: Option<i64>) -> sqlx::Result<()>;
+    async fn check_can_delete(&self, track_id: i64) -> sqlx::Result<()>;
     async fn get_full_track(
         &self,
         track_id: i64,
@@ -461,6 +462,20 @@ impl TracksDb for CatalogDb {
                   AND (uploader_id = $2 OR is_listed);",
             track_id,
             requester_id,
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn check_can_delete(&self, track_id: i64) -> sqlx::Result<()> {
+        sqlx::query!(
+            r"
+            SELECT id
+            FROM tracks
+            WHERE id = $1
+                  AND upload_status IN ('uploaded', 'upload_failed', 'audio_not_uploaded');",
+            track_id,
         )
         .fetch_one(&self.pool)
         .await?;

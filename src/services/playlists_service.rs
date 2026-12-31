@@ -5,6 +5,7 @@ use tonic::{Request, Response, Status, async_trait};
 use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
+    message_queue::{DeletionMessage, DeletionsPublisher},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
         CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetBasicPlaylistsReq, GetPlaylistReq,
@@ -19,13 +20,19 @@ use crate::{
 pub struct PlaylistsService {
     catalog_db: Arc<CatalogDb>,
     thumbnail_storage: Arc<AssetStorage>,
+    deletions_publisher: Arc<DeletionsPublisher>,
 }
 
 impl PlaylistsService {
-    pub fn new(catalog_db: Arc<CatalogDb>, thumbnail_storage: Arc<AssetStorage>) -> Self {
+    pub fn new(
+        catalog_db: Arc<CatalogDb>,
+        thumbnail_storage: Arc<AssetStorage>,
+        deletions_publisher: Arc<DeletionsPublisher>,
+    ) -> Self {
         PlaylistsService {
             catalog_db,
             thumbnail_storage,
+            deletions_publisher,
         }
     }
 }
@@ -85,6 +92,11 @@ impl Playlists for PlaylistsService {
 
     async fn delete_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+
+        self.deletions_publisher
+            .send_deletion(DeletionMessage::Playlists(vec![req.playlist_id]))
+            .await
+            .map_err(|_| Status::internal("failed to send playlist deletion"))?;
 
         self.catalog_db
             .delete_playlist(req.playlist_id)

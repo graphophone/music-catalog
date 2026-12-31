@@ -4,7 +4,7 @@ use crate::asset_storage::AssetStorage;
 use crate::database;
 use crate::database::CatalogDb;
 use crate::database::tracks::TracksDb;
-use crate::message_queue::ProcessingRequestsPublisher;
+use crate::message_queue::{DeletionMessage, DeletionsPublisher, ProcessingRequestsPublisher};
 use crate::proto::tracks_server::Tracks;
 use crate::proto::*;
 use crate::services::get_page_last_id;
@@ -36,6 +36,7 @@ pub struct TracksService {
     raw_audio_storage: Arc<AssetStorage>,
     hls_storage: Arc<AssetStorage>,
     processing_requests_publisher: Arc<ProcessingRequestsPublisher>,
+    deletions_publisher: Arc<DeletionsPublisher>,
 }
 
 impl TracksService {
@@ -45,6 +46,7 @@ impl TracksService {
         raw_audio_storage: Arc<AssetStorage>,
         hls_storage: Arc<AssetStorage>,
         processing_requests_publisher: Arc<ProcessingRequestsPublisher>,
+        deletions_publisher: Arc<DeletionsPublisher>,
     ) -> anyhow::Result<TracksService> {
         Ok(TracksService {
             catalog_db,
@@ -52,6 +54,7 @@ impl TracksService {
             raw_audio_storage,
             hls_storage,
             processing_requests_publisher,
+            deletions_publisher,
         })
     }
 }
@@ -184,6 +187,17 @@ impl Tracks for TracksService {
 
     async fn delete_track(&self, req: Request<TrackId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+
+        match self.catalog_db.check_can_delete(req.track_id).await {
+            Ok(_) => (),
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
+            Err(e) => return Err(Status::from_error(Box::new(e))),
+        }
+
+        self.deletions_publisher
+            .send_deletion(DeletionMessage::Tracks(vec![req.track_id]))
+            .await
+            .map_err(|_| Status::internal("failed to send track deletion"))?;
 
         let assets = match self.catalog_db.delete_track(req.track_id).await {
             Ok(v) => v,

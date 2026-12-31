@@ -9,8 +9,8 @@ use crate::{
     database::CatalogDb,
     http::create_router,
     message_queue::{
-        NotificationsPublisher, ProcessingRequestsPublisher, build_processing_finished_consumer,
-        handle_processing_finished,
+        DeletionsPublisher, NotificationsPublisher, ProcessingRequestsPublisher,
+        build_processing_finished_consumer, handle_processing_finished,
     },
     proto::{
         categories_server::CategoriesServer, likes_server::LikesServer,
@@ -61,6 +61,13 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         )
         .await?,
     );
+    let deletions_publisher = Arc::new(
+        DeletionsPublisher::build(
+            &rabbitmq_conn,
+            conf.rabbitmq.deletions_exchange.clone().into(),
+        )
+        .await?,
+    );
 
     let catalog_db = Arc::new(CatalogDb::build(&conf).await?);
 
@@ -98,6 +105,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         Arc::clone(&raw_audio_storage),
         Arc::clone(&hls_storage),
         processing_requests_publisher,
+        Arc::clone(&deletions_publisher),
     )
     .await?;
     let categories_service = CategoriesService::new(Arc::clone(&catalog_db));
@@ -106,8 +114,11 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         Arc::clone(&thumbnail_storage),
         notifications_publisher,
     );
-    let playlists_service =
-        PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
+    let playlists_service = PlaylistsService::new(
+        Arc::clone(&catalog_db),
+        Arc::clone(&thumbnail_storage),
+        deletions_publisher,
+    );
     let reports_service = ReportsService::new(Arc::clone(&catalog_db));
 
     let http_listener = TcpListener::bind("0.0.0.0:8081").await?;
