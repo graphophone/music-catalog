@@ -29,6 +29,7 @@ impl BasicTrackData {
             upload_status: track.upload_status,
             uploader_id: track.uploader_id,
             is_visible: track.is_visible,
+            is_banned: track.is_banned,
             created_at: track.created_at.unix_timestamp(),
         }
     }
@@ -114,6 +115,7 @@ impl FullTrackData {
             created_at: track.created_at.unix_timestamp(),
             is_liked: track.is_liked,
             is_visible: track.is_visible,
+            is_banned: track.is_banned,
         }
     }
 }

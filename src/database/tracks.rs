@@ -99,7 +99,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
@@ -138,7 +139,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
                 ON T.id = TL.track_id
@@ -181,7 +183,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
                 ON T.id = TL.track_id
@@ -216,6 +219,7 @@ impl TracksDb for CatalogDb {
             created_at: track.created_at,
             is_liked: track.is_liked,
             is_visible: track.is_visible,
+            is_banned: track.is_banned,
         };
         Ok(res)
     }
@@ -484,7 +488,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
@@ -557,7 +562,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.created_at,
                 T.uploader_id,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM page P
             JOIN tracks T
             ON T.id = P.id
@@ -616,7 +622,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
@@ -657,7 +664,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
@@ -706,7 +714,8 @@ impl TracksDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM tracks T
             LEFT JOIN track_likes TL
             ON T.id = TL.track_id
@@ -749,6 +758,7 @@ pub struct FullTrackData {
     pub upload_status: String,
     pub created_at: time::OffsetDateTime,
     pub is_visible: bool,
+    pub is_banned: bool,
 }
 
 pub struct BasicTrackData {
@@ -762,6 +772,7 @@ pub struct BasicTrackData {
     pub upload_status: String,
     pub uploader_id: i64,
     pub is_visible: bool,
+    pub is_banned: bool,
     pub created_at: time::OffsetDateTime,
 }
 
@@ -778,6 +789,7 @@ macro_rules! basic_track_data {
             upload_status: $record.upload_status,
             uploader_id: $record.uploader_id,
             is_visible: $record.is_visible,
+            is_banned: $record.is_banned,
             created_at: $record.created_at,
         }
     };

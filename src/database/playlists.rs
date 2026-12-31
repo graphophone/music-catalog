@@ -374,7 +374,8 @@ impl PlaylistsDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM playlists P
             LEFT JOIN playlist_tracks PT
             ON PT.playlist_id = P.id

@@ -96,7 +96,8 @@ impl LikesDb for CatalogDb {
                 T.upload_status,
                 T.uploader_id,
                 T.created_at,
-                T.is_visible
+                T.is_visible,
+                T.banned_by_report_id IS NOT NULL AS "is_banned!"
             FROM track_likes UL
             JOIN tracks T
             ON UL.track_id = T.id

@@ -51,6 +51,7 @@ message BasicTrackData {
     int64 uploader_id = 9;
     bool is_visible = 10;
     int64 created_at = 11;
+    bool is_banned = 12;
 }
 
 message FullTrackData {
@@ -67,6 +68,7 @@ message FullTrackData {
     int64 created_at = 11;
     bool is_liked = 12;
     bool is_visible = 13;
+    bool is_banned = 14;
 }
 
 message SearchReq {
