@@ -17,7 +17,7 @@ pub trait ReportsDb {
         admin_email: &str,
         reason: &str,
     ) -> sqlx::Result<()>;
-    async fn get_ban_reason(&self, track_id: i64) -> sqlx::Result<BanReasonData>;
+    async fn get_ban_reason(&self, track_id: i64, user_id: i64) -> sqlx::Result<BanReasonData>;
     async fn get_user_reports(
         &self,
         user_id: i64,
@@ -155,7 +155,7 @@ impl ReportsDb for CatalogDb {
         Ok(())
     }
 
-    async fn get_ban_reason(&self, track_id: i64) -> sqlx::Result<BanReasonData> {
+    async fn get_ban_reason(&self, track_id: i64, user_id: i64) -> sqlx::Result<BanReasonData> {
         sqlx::query_as!(
             BanReasonData,
             r#"
@@ -165,8 +165,9 @@ impl ReportsDb for CatalogDb {
             FROM tracks T
             JOIN reports_with_status R
             ON R.id = T.banned_by_report_id
-            WHERE T.id = $1;"#,
+            WHERE T.id = $1 AND T.uploader_id = $2;"#,
             track_id,
+            user_id,
         )
         .fetch_one(&self.pool)
         .await

@@ -134,3 +134,33 @@ impl PlaylistForTrackData {
         }
     }
 }
+
+impl From<database::reports::BanReasonData> for BanReasonData {
+    fn from(ban_reason: database::reports::BanReasonData) -> Self {
+        BanReasonData {
+            category: ban_reason.category,
+            reason: ban_reason.reason,
+        }
+    }
+}
+
+impl From<database::reports::ReportData> for ReportData {
+    fn from(report: database::reports::ReportData) -> Self {
+        ReportData {
+            report_id: report.report_id,
+            track_id: report.track_id,
+            track_title: report.track_title,
+            category: report.category,
+            status: report.status,
+            decision: report
+                .reason
+                .zip(report.decided_at)
+                .map(|(reason, decided_at)| ReportDecisionData {
+                    admin_email: report.admin_email,
+                    reason,
+                    created_at: decided_at.unix_timestamp(),
+                }),
+            created_at: report.created_at.unix_timestamp(),
+        }
+    }
+}

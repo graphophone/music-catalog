@@ -14,11 +14,13 @@ use crate::{
     },
     proto::{
         categories_server::CategoriesServer, likes_server::LikesServer,
-        playlists_server::PlaylistsServer, tracks_server::TracksServer,
+        playlists_server::PlaylistsServer, reports_server::ReportsServer,
+        tracks_server::TracksServer,
     },
     services::{
         categories_service::CategoriesService, likes_service::LikesService,
-        playlists_service::PlaylistsService, tracks_service::TracksService,
+        playlists_service::PlaylistsService, reports_service::ReportsService,
+        tracks_service::TracksService,
     },
 };
 
@@ -106,6 +108,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     );
     let playlists_service =
         PlaylistsService::new(Arc::clone(&catalog_db), Arc::clone(&thumbnail_storage));
+    let reports_service = ReportsService::new(Arc::clone(&catalog_db));
 
     let http_listener = TcpListener::bind("0.0.0.0:8081").await?;
     tokio::spawn(async move { axum::serve(http_listener, create_router(catalog_db)).await });
@@ -117,6 +120,7 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         .add_service(CategoriesServer::new(categories_service))
         .add_service(LikesServer::new(likes_service))
         .add_service(PlaylistsServer::new(playlists_service))
+        .add_service(ReportsServer::new(reports_service))
         .serve(addr)
         .await?;
     println!("catalog server is down");

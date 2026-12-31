@@ -8,7 +8,7 @@ service Reports {
     rpc CreateReport(CreateReportReq) returns (Empty);
     rpc CancelReport(CancelReportReq) returns (Empty);
     rpc GetUserReports(GetUserReportsReq) returns (ReportsPage);
-    rpc GetBanReason(TrackId) returns (BanReasonData);
+    rpc GetBanReason(GetBanReasonReq) returns (BanReasonData);
     rpc GetReports(GetReportsReq) returns (ReportsPage);
     rpc ApproveReport(ReportDecisionReq) returns (Empty);
     rpc DismissReport(ReportDecisionReq) returns (Empty);
@@ -30,6 +30,11 @@ message GetUserReportsReq {
     optional string status = 2;
     int64 page = 3;
     int64 limit = 4;
+}
+
+message GetBanReasonReq {
+    int64 track_id = 1;
+    int64 user_id = 2;
 }
 
 message BanReasonData {
