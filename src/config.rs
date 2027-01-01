@@ -45,4 +45,5 @@ pub struct RabbitmqConfig {
     pub processing_finished_queue: String,
     pub notifications_queue: String,
     pub deletions_exchange: String,
+    pub deletions_queue: String,
 }

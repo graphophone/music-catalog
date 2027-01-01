@@ -5,7 +5,7 @@ use tonic::{Request, Response, Status, async_trait};
 use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, playlists::PlaylistsDb},
-    message_queue::{DeletionMessage, DeletionsPublisher},
+    message_queue::deletions::{DeletionMessage, DeletionsPublisher},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
         CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetBasicPlaylistsReq, GetPlaylistReq,
@@ -97,11 +97,6 @@ impl Playlists for PlaylistsService {
             .send_deletion(DeletionMessage::Playlists(vec![req.playlist_id]))
             .await
             .map_err(|_| Status::internal("failed to send playlist deletion"))?;
-
-        self.catalog_db
-            .delete_playlist(req.playlist_id)
-            .await
-            .map_err(|_| Status::internal("failed to delete playlist"))?;
 
         Ok(Response::new(Empty {}))
     }

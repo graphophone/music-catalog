@@ -8,7 +8,6 @@ use crate::database::{
 pub trait TracksDb {
     async fn check_owner(&self, track_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn check_can_listen(&self, track_id: i64, requester_id: Option<i64>) -> sqlx::Result<()>;
-    async fn check_can_delete(&self, track_id: i64) -> sqlx::Result<()>;
     async fn get_full_track(
         &self,
         track_id: i64,
@@ -21,7 +20,9 @@ pub trait TracksDb {
         track_id: i64,
         thumbnail_id: Option<String>,
     ) -> Result<Option<String>, sqlx::Error>;
-    async fn delete_track(&self, track_id: i64) -> Result<TrackAssetsData, sqlx::Error>;
+    async fn track_exists(&self, track_id: i64) -> sqlx::Result<bool>;
+    async fn get_tracks_assets(&self, track_ids: &[i64]) -> sqlx::Result<Vec<TrackAssetsData>>;
+    async fn delete_tracks(&self, track_ids: &[i64]) -> sqlx::Result<()>;
     async fn link_track_audio(
         &self,
         track_id: i64,
@@ -297,26 +298,44 @@ impl TracksDb for CatalogDb {
         Ok(old_thumbnail_id)
     }
 
-    async fn delete_track(&self, track_id: i64) -> Result<TrackAssetsData, sqlx::Error> {
-        let res = sqlx::query!(
-            r"
-            DELETE FROM tracks
-            WHERE id = $1
-                  AND upload_status IN ('uploaded', 'upload_failed', 'audio_not_uploaded')
-            RETURNING id, thumbnail_id, audio_id, raw_audio_id;",
+    async fn track_exists(&self, track_id: i64) -> sqlx::Result<bool> {
+        sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM tracks
+                WHERE id = $1
+            ) "track_exists!";"#,
             track_id,
         )
-        .fetch_optional(&self.pool)
+        .fetch_one(&self.pool)
+        .await
+    }
+
+    async fn get_tracks_assets(&self, track_ids: &[i64]) -> sqlx::Result<Vec<TrackAssetsData>> {
+        sqlx::query_as!(
+            TrackAssetsData,
+            r"
+            SELECT thumbnail_id, raw_audio_id
+            FROM tracks
+            WHERE id IN (SELECT * FROM UNNEST($1::bigint[]));",
+            track_ids,
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    async fn delete_tracks(&self, track_ids: &[i64]) -> sqlx::Result<()> {
+        sqlx::query!(
+            r"
+            DELETE FROM tracks
+            WHERE id IN (SELECT * FROM UNNEST($1::bigint[]));",
+            track_ids,
+        )
+        .execute(&self.pool)
         .await?;
-        if let Some(rec) = res {
-            return Ok(TrackAssetsData {
-                thumbnail_id: rec.thumbnail_id,
-                audio_id: rec.audio_id,
-                raw_audio_id: rec.raw_audio_id,
-            });
-        } else {
-            return Err(sqlx::Error::RowNotFound);
-        }
+
+        Ok(())
     }
 
     async fn link_track_audio(
@@ -462,20 +481,6 @@ impl TracksDb for CatalogDb {
                   AND (uploader_id = $2 OR is_listed);",
             track_id,
             requester_id,
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    async fn check_can_delete(&self, track_id: i64) -> sqlx::Result<()> {
-        sqlx::query!(
-            r"
-            SELECT id
-            FROM tracks
-            WHERE id = $1
-                  AND upload_status IN ('uploaded', 'upload_failed', 'audio_not_uploaded');",
-            track_id,
         )
         .fetch_one(&self.pool)
         .await?;
@@ -814,7 +819,6 @@ pub(crate) use basic_track_data;
 
 pub struct TrackAssetsData {
     pub thumbnail_id: Option<String>,
-    pub audio_id: Option<String>,
     pub raw_audio_id: Option<String>,
 }
 

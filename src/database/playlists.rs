@@ -23,7 +23,7 @@ pub trait PlaylistsDb {
         is_visible: bool,
         uploader_id: i64,
     ) -> sqlx::Result<i64>;
-    async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()>;
+    async fn delete_playlists(&self, playlist_ids: &[i64]) -> sqlx::Result<()>;
     async fn check_owner(&self, playlist_id: i64, uploader_id: i64) -> sqlx::Result<()>;
     async fn update_playlist(
         &self,
@@ -212,19 +212,15 @@ impl PlaylistsDb for CatalogDb {
         Ok(id)
     }
 
-    async fn delete_playlist(&self, playlist_id: i64) -> sqlx::Result<()> {
-        let res = sqlx::query!(
+    async fn delete_playlists(&self, playlist_ids: &[i64]) -> sqlx::Result<()> {
+        sqlx::query!(
             r"
             DELETE FROM playlists
-            WHERE id = $1",
-            playlist_id
+            WHERE id IN (SELECT * FROM UNNEST($1::bigint[]));",
+            playlist_ids,
         )
         .execute(&self.pool)
         .await?;
-
-        if res.rows_affected() == 0 {
-            return Err(sqlx::Error::RowNotFound);
-        }
 
         Ok(())
     }

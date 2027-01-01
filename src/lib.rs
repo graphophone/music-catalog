@@ -9,8 +9,12 @@ use crate::{
     database::CatalogDb,
     http::create_router,
     message_queue::{
-        DeletionsPublisher, NotificationsPublisher, ProcessingRequestsPublisher,
-        build_processing_finished_consumer, handle_processing_finished,
+        deletions::{DeletionsPublisher, build_deletions_consumer, handle_deletions},
+        notifications::NotificationsPublisher,
+        processing::{
+            ProcessingRequestsPublisher, build_processing_finished_consumer,
+            handle_processing_finished,
+        },
     },
     proto::{
         categories_server::CategoriesServer, likes_server::LikesServer,
@@ -83,7 +87,8 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
     );
 
     let processing_finished_db = Arc::clone(&catalog_db);
-    let processing_finished_storage = Arc::clone(&raw_audio_storage);
+    let processing_finished_raw_audio_storage = Arc::clone(&raw_audio_storage);
+    let processing_finished_hls_storage = Arc::clone(&hls_storage);
     let processing_finished_consumer = build_processing_finished_consumer(
         &rabbitmq_conn,
         conf.rabbitmq.processing_finished_queue.clone().into(),
@@ -93,10 +98,26 @@ pub async fn run(conf: &config::Config) -> Result<(), Box<dyn Error>> {
         handle_processing_finished(
             processing_finished_consumer,
             processing_finished_db,
-            processing_finished_storage,
+            processing_finished_raw_audio_storage,
+            processing_finished_hls_storage,
         )
         .await
     });
+
+    let deletions_consumer = build_deletions_consumer(
+        &rabbitmq_conn,
+        conf.rabbitmq.deletions_exchange.clone().into(),
+        conf.rabbitmq.deletions_queue.clone().into(),
+    )
+    .await?;
+    tokio::spawn(handle_deletions(
+        deletions_consumer,
+        Arc::clone(&deletions_publisher),
+        Arc::clone(&catalog_db),
+        Arc::clone(&thumbnail_storage),
+        Arc::clone(&raw_audio_storage),
+        Arc::clone(&hls_storage),
+    ));
 
     let addr: SocketAddr = "0.0.0.0:8080".parse()?;
     let tracks_service = TracksService::build(

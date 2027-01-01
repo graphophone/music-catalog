@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     asset_storage::AssetStorage,
     database::{CatalogDb, likes::LikesDb},
-    message_queue::{NotificationMessage, NotificationsPublisher},
+    message_queue::notifications::{NotificationMessage, NotificationsPublisher},
     proto::{
         GetUserLikedReq, LikeData, LikedPlaylistData, LikedPlaylistsPage, LikedTrackData,
         LikedTracksPage, TogglePlaylistLikeReq, ToggleTrackLikeReq, likes_server::Likes,

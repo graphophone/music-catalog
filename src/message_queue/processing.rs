@@ -9,7 +9,7 @@ use lapin::{
     },
     types::ShortString,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
     asset_storage::AssetStorage,
@@ -57,6 +57,7 @@ pub async fn handle_processing_finished(
     consumer: Consumer,
     catalog_db: Arc<CatalogDb>,
     raw_audio_storage: Arc<AssetStorage>,
+    hls_storage: Arc<AssetStorage>,
 ) {
     let mut consumer = consumer;
     while let Some(message) = consumer.next().await {
@@ -80,12 +81,16 @@ pub async fn handle_processing_finished(
                 continue;
             }
         };
-        let res = match parsed_message {
-            ProcessingFinishedMessage::Fail(track_id) => catalog_db
-                .update_upload_status(track_id, "upload_failed")
-                .await
-                .map(|_| None),
-            ProcessingFinishedMessage::Success(track_id, duration_seconds, hls_key) => {
+        let (track_id, res) = match parsed_message {
+            ProcessingFinishedMessage::Fail(track_id) => (
+                track_id,
+                catalog_db
+                    .update_upload_status(track_id, "upload_failed")
+                    .await
+                    .map(|_| None),
+            ),
+            ProcessingFinishedMessage::Success(track_id, duration_seconds, hls_key) => (
+                track_id,
                 catalog_db
                     .link_track_audio(
                         track_id,
@@ -94,13 +99,18 @@ pub async fn handle_processing_finished(
                             duration_seconds,
                         },
                     )
-                    .await
-            }
+                    .await,
+            ),
         };
 
         if let Ok(Some(old_id)) = res {
             let _ = raw_audio_storage.remove_asset(&old_id).await;
         } else if let Err(sqlx::Error::RowNotFound) = res {
+            if let Ok(false) = catalog_db.track_exists(track_id).await {
+                let _ = hls_storage
+                    .remove_objects_with_prefix(format!("{track_id}/"))
+                    .await;
+            }
         } else if let Err(_) = res {
             tracing::error!("failed to handle processing finished message");
             message
@@ -174,126 +184,4 @@ impl ProcessingRequestsPublisher {
 
         Ok(())
     }
-}
-
-pub struct NotificationsPublisher {
-    channel: lapin::Channel,
-    queue_name: ShortString,
-}
-
-impl NotificationsPublisher {
-    pub async fn build(conn: &lapin::Connection, queue_name: ShortString) -> anyhow::Result<Self> {
-        let channel = conn.create_channel().await?;
-
-        channel
-            .confirm_select(ConfirmSelectOptions::default())
-            .await?;
-
-        channel
-            .queue_declare(
-                queue_name.clone(),
-                lapin::options::QueueDeclareOptions::durable(),
-                Default::default(),
-            )
-            .await?;
-
-        Ok(NotificationsPublisher {
-            channel,
-            queue_name,
-        })
-    }
-
-    pub async fn send_notification(&self, message: NotificationMessage) -> anyhow::Result<()> {
-        let payload = serde_json::to_vec(&message)?;
-
-        let res = self
-            .channel
-            .basic_publish(
-                "".into(),
-                self.queue_name.clone(),
-                lapin::options::BasicPublishOptions::default(),
-                &payload,
-                lapin::BasicProperties::default().with_delivery_mode(2),
-            )
-            .await?
-            .await?;
-
-        if res.is_nack() {
-            anyhow::bail!("failed to publish message");
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Serialize)]
-pub struct NotificationMessage {
-    pub recipient_id: i64,
-    pub actor_id: i64,
-    pub notification_type: String,
-    pub entity_id: i64,
-}
-
-pub struct DeletionsPublisher {
-    channel: lapin::Channel,
-    exchange_name: ShortString,
-}
-
-impl DeletionsPublisher {
-    pub async fn build(
-        conn: &lapin::Connection,
-        exchange_name: ShortString,
-    ) -> anyhow::Result<Self> {
-        let channel = conn.create_channel().await?;
-
-        channel
-            .confirm_select(ConfirmSelectOptions::default())
-            .await?;
-
-        channel
-            .exchange_declare(
-                exchange_name.clone(),
-                lapin::ExchangeKind::Fanout,
-                lapin::options::ExchangeDeclareOptions {
-                    durable: true,
-                    ..Default::default()
-                },
-                Default::default(),
-            )
-            .await?;
-
-        Ok(DeletionsPublisher {
-            channel,
-            exchange_name,
-        })
-    }
-
-    pub async fn send_deletion(&self, message: DeletionMessage) -> anyhow::Result<()> {
-        let payload = serde_json::to_vec(&message)?;
-
-        let res = self
-            .channel
-            .basic_publish(
-                self.exchange_name.clone(),
-                "".into(),
-                lapin::options::BasicPublishOptions::default(),
-                &payload,
-                lapin::BasicProperties::default().with_delivery_mode(2),
-            )
-            .await?
-            .await?;
-
-        if res.is_nack() {
-            anyhow::bail!("failed to publish message");
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", content = "data")]
-pub enum DeletionMessage {
-    Tracks(Vec<i64>),
-    Playlists(Vec<i64>),
 }

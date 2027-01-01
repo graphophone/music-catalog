@@ -4,7 +4,8 @@ use crate::asset_storage::AssetStorage;
 use crate::database;
 use crate::database::CatalogDb;
 use crate::database::tracks::TracksDb;
-use crate::message_queue::{DeletionMessage, DeletionsPublisher, ProcessingRequestsPublisher};
+use crate::message_queue::deletions::{DeletionMessage, DeletionsPublisher};
+use crate::message_queue::processing::ProcessingRequestsPublisher;
 use crate::proto::tracks_server::Tracks;
 use crate::proto::*;
 use crate::services::get_page_last_id;
@@ -188,47 +189,10 @@ impl Tracks for TracksService {
     async fn delete_track(&self, req: Request<TrackId>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        match self.catalog_db.check_can_delete(req.track_id).await {
-            Ok(_) => (),
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        }
-
         self.deletions_publisher
             .send_deletion(DeletionMessage::Tracks(vec![req.track_id]))
             .await
             .map_err(|_| Status::internal("failed to send track deletion"))?;
-
-        let assets = match self.catalog_db.delete_track(req.track_id).await {
-            Ok(v) => v,
-            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
-            Err(e) => return Err(Status::from_error(Box::new(e))),
-        };
-
-        if let Some(thumbnail_id) = assets.thumbnail_id {
-            let thumbnail_storage = Arc::clone(&self.thumbnail_storage);
-            tokio::spawn(async move {
-                let thumbnail_id = thumbnail_id;
-                let _ = thumbnail_storage.remove_asset(&thumbnail_id).await;
-            });
-        }
-
-        if let Some(raw_audio_id) = assets.raw_audio_id {
-            let raw_audio_storage = Arc::clone(&self.raw_audio_storage);
-            tokio::spawn(async move {
-                let raw_audio_id = raw_audio_id;
-                let _ = raw_audio_storage.remove_asset(&raw_audio_id).await;
-            });
-        }
-
-        if let Some(_) = assets.audio_id {
-            let hls_storage = Arc::clone(&self.hls_storage);
-            tokio::spawn(async move {
-                let _ = hls_storage
-                    .remove_objects_with_prefix(format!("{}/", req.track_id))
-                    .await;
-            });
-        };
 
         Ok(Response::new(Empty {}))
     }

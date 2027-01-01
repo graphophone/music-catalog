@@ -7,6 +7,7 @@ pub mod likes;
 pub mod playlists;
 pub mod reports;
 pub mod tracks;
+pub mod users;
 
 #[derive(Clone)]
 pub struct CatalogDb {
