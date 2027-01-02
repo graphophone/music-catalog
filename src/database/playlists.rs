@@ -28,6 +28,7 @@ pub trait PlaylistsDb {
     async fn update_playlist(
         &self,
         playlist_id: i64,
+        user_id: i64,
         new_name: &str,
         is_visible: bool,
     ) -> sqlx::Result<()>;
@@ -51,7 +52,12 @@ pub trait PlaylistsDb {
         search_token: &str,
         user_id: i64,
     ) -> sqlx::Result<Vec<PlaylistForTrackData>>;
-    async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool>;
+    async fn toggle_playlist_track(
+        &self,
+        playlist_id: i64,
+        track_id: i64,
+        user_id: i64,
+    ) -> sqlx::Result<bool>;
     async fn search_playlists(
         &self,
         search_token: &str,
@@ -245,19 +251,25 @@ impl PlaylistsDb for CatalogDb {
     async fn update_playlist(
         &self,
         playlist_id: i64,
+        user_id: i64,
         new_name: &str,
         is_visible: bool,
     ) -> sqlx::Result<()> {
-        sqlx::query!(
+        let res = sqlx::query!(
             r"
-            UPDATE playlists SET name = $2, is_visible = $3
-            WHERE id = $1;",
+            UPDATE playlists SET name = $3, is_visible = $4
+            WHERE id = $1 AND uploader_id = $2;",
             playlist_id,
+            user_id,
             new_name,
             is_visible,
         )
         .execute(&self.pool)
         .await?;
+
+        if res.rows_affected() == 0 {
+            return Err(sqlx::Error::RowNotFound);
+        }
 
         Ok(())
     }
@@ -403,7 +415,12 @@ impl PlaylistsDb for CatalogDb {
         Ok((tracks, last_id))
     }
 
-    async fn toggle_playlist_track(&self, playlist_id: i64, track_id: i64) -> sqlx::Result<bool> {
+    async fn toggle_playlist_track(
+        &self,
+        playlist_id: i64,
+        track_id: i64,
+        user_id: i64,
+    ) -> sqlx::Result<bool> {
         sqlx::query_scalar!(
             r#"
             WITH visible AS (
@@ -412,6 +429,7 @@ impl PlaylistsDb for CatalogDb {
                 JOIN tracks T
                 ON T.id = $2
                 WHERE P.id = $1
+                      AND P.uploader_id = $3
                       AND (
                           T.uploader_id = P.uploader_id
                           OR (T.is_listed AND T.upload_status = 'uploaded')
@@ -433,6 +451,7 @@ impl PlaylistsDb for CatalogDb {
             FROM visible;"#,
             playlist_id,
             track_id,
+            user_id,
         )
         .fetch_one(&self.pool)
         .await

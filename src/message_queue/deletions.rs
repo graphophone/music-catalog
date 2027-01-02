@@ -77,6 +77,7 @@ impl DeletionsPublisher {
 #[serde(tag = "type", content = "data")]
 pub enum DeletionMessage {
     User(i64),
+    Admin(String),
     Tracks(Vec<i64>),
     Playlists(Vec<i64>),
 }
@@ -213,6 +214,7 @@ pub async fn handle_deletions(
             DeletionMessage::User(user_id) => {
                 delete_user(user_id, &catalog_db, &deletions_publisher).await
             }
+            DeletionMessage::Admin(_) => Ok(()),
             DeletionMessage::Tracks(track_ids) => {
                 delete_tracks(
                     &track_ids,

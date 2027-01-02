@@ -14,10 +14,16 @@ pub trait TracksDb {
         requester_id: Option<i64>,
     ) -> Result<FullTrackData, sqlx::Error>;
     async fn create_track(&self, track: &CreateTrackData) -> Result<i64, sqlx::Error>;
-    async fn update_track(&self, track_id: i64, data: &UpdateTrackData) -> Result<(), sqlx::Error>;
+    async fn update_track(
+        &self,
+        track_id: i64,
+        user_id: i64,
+        data: &UpdateTrackData,
+    ) -> Result<(), sqlx::Error>;
     async fn update_thumbnail(
         &self,
         track_id: i64,
+        user_id: i64,
         thumbnail_id: Option<String>,
     ) -> Result<Option<String>, sqlx::Error>;
     async fn track_exists(&self, track_id: i64) -> sqlx::Result<bool>;
@@ -34,7 +40,12 @@ pub trait TracksDb {
         requester_id: Option<i64>,
     ) -> Result<String, sqlx::Error>;
     async fn update_upload_status(&self, track_id: i64, new_status: &str) -> sqlx::Result<()>;
-    async fn update_raw_audio(&self, track_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error>;
+    async fn update_raw_audio(
+        &self,
+        track_id: i64,
+        user_id: i64,
+        raw_audio_id: &str,
+    ) -> Result<(), sqlx::Error>;
     async fn get_user_tracks(
         &self,
         user_id: i64,
@@ -249,17 +260,23 @@ impl TracksDb for CatalogDb {
         Ok(id)
     }
 
-    async fn update_track(&self, track_id: i64, data: &UpdateTrackData) -> Result<(), sqlx::Error> {
+    async fn update_track(
+        &self,
+        track_id: i64,
+        user_id: i64,
+        data: &UpdateTrackData,
+    ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
 
         let res = sqlx::query!(
             r"
             UPDATE tracks SET
-                title = $2,
-                description = $3, 
-                is_visible = $4 
-            WHERE id = $1;",
+                title = $3,
+                description = $4,
+                is_visible = $5
+            WHERE id = $1 AND uploader_id = $2;",
             track_id,
+            user_id,
             &data.title,
             data.description,
             data.is_visible,
@@ -283,15 +300,17 @@ impl TracksDb for CatalogDb {
     async fn update_thumbnail(
         &self,
         track_id: i64,
+        user_id: i64,
         thumbnail_id: Option<String>,
     ) -> Result<Option<String>, sqlx::Error> {
         let old_thumbnail_id = sqlx::query_scalar!(
             r"
             UPDATE tracks SET thumbnail_id = $1
-            WHERE id = $2
+            WHERE id = $2 AND uploader_id = $3
             RETURNING OLD.thumbnail_id;",
             thumbnail_id,
             track_id,
+            user_id,
         )
         .fetch_one(&self.pool)
         .await?;
@@ -436,15 +455,21 @@ impl TracksDb for CatalogDb {
         Ok(())
     }
 
-    async fn update_raw_audio(&self, track_id: i64, raw_audio_id: &str) -> Result<(), sqlx::Error> {
+    async fn update_raw_audio(
+        &self,
+        track_id: i64,
+        user_id: i64,
+        raw_audio_id: &str,
+    ) -> Result<(), sqlx::Error> {
         let res = sqlx::query!(
             r"
             UPDATE tracks SET
                 upload_status = 'waiting_for_processing',
-                raw_audio_id = $2
-            WHERE id = $1 AND
+                raw_audio_id = $3
+            WHERE id = $1 AND uploader_id = $2 AND
                 (upload_status = 'audio_not_uploaded' OR upload_status = 'upload_failed');",
             track_id,
+            user_id,
             raw_audio_id
         )
         .execute(&self.pool)

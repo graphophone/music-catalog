@@ -58,6 +58,14 @@ impl TracksService {
             deletions_publisher,
         })
     }
+
+    async fn check_track_owner(&self, track_id: i64, user_id: i64) -> Result<(), Status> {
+        match self.catalog_db.check_owner(track_id, user_id).await {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("track not found")),
+            Err(_) => Err(Status::internal("failed to check track owner")),
+        }
+    }
 }
 
 #[tonic::async_trait]
@@ -114,7 +122,11 @@ impl Tracks for TracksService {
             is_visible: req.is_visible,
         };
 
-        match self.catalog_db.update_track(req.track_id, &data).await {
+        match self
+            .catalog_db
+            .update_track(req.track_id, req.user_id, &data)
+            .await
+        {
             Ok(_) => Ok(Response::new(Empty {})),
             Err(sqlx::Error::RowNotFound) => Err(Status::not_found("track not found")),
             Err(e) => Err(Status::from_error(Box::new(e))),
@@ -126,6 +138,7 @@ impl Tracks for TracksService {
         req: Request<UploadAssetReq>,
     ) -> Result<Response<UploadAssetData>, Status> {
         let req = req.into_inner();
+        self.check_track_owner(req.track_id, req.user_id).await?;
 
         let (upload_url, id) = self
             .thumbnail_storage
@@ -146,11 +159,15 @@ impl Tracks for TracksService {
         let req = req.into_inner();
         check_upload_owner(&req.asset_id, req.user_id)?;
 
-        let old_thumbnail_id = self
+        let old_thumbnail_id = match self
             .catalog_db
-            .update_thumbnail(req.track_id, Some(req.asset_id))
+            .update_thumbnail(req.track_id, req.user_id, Some(req.asset_id))
             .await
-            .map_err(|e| Status::from_error(Box::new(e)))?;
+        {
+            Ok(v) => v,
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
+            Err(e) => return Err(Status::from_error(Box::new(e))),
+        };
 
         if let Some(old_thumbnail_id) = old_thumbnail_id {
             let thumbnail_storage = Arc::clone(&self.thumbnail_storage);
@@ -169,11 +186,15 @@ impl Tracks for TracksService {
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        let old_thumbnail_id = self
+        let old_thumbnail_id = match self
             .catalog_db
-            .update_thumbnail(req.track_id, None)
+            .update_thumbnail(req.track_id, req.user_id, None)
             .await
-            .map_err(|e| Status::from_error(Box::new(e)))?;
+        {
+            Ok(v) => v,
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
+            Err(e) => return Err(Status::from_error(Box::new(e))),
+        };
 
         if let Some(old_thumbnail_id) = old_thumbnail_id {
             let thumbnail_storage = Arc::clone(&self.thumbnail_storage);
@@ -186,8 +207,9 @@ impl Tracks for TracksService {
         Ok(Response::new(Empty {}))
     }
 
-    async fn delete_track(&self, req: Request<TrackId>) -> Result<Response<Empty>, Status> {
+    async fn delete_track(&self, req: Request<DeleteTrackReq>) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+        self.check_track_owner(req.track_id, req.user_id).await?;
 
         self.deletions_publisher
             .send_deletion(DeletionMessage::Tracks(vec![req.track_id]))
@@ -227,6 +249,7 @@ impl Tracks for TracksService {
         if !ALLOWED_AUDIO_TYPES.contains(&req.mime_type.as_ref()) {
             return Err(Status::invalid_argument("Invalid file type"));
         }
+        self.check_track_owner(req.track_id, req.user_id).await?;
 
         let (upload_url, id) = self
             .raw_audio_storage
@@ -247,10 +270,15 @@ impl Tracks for TracksService {
         let req = req.into_inner();
         check_upload_owner(&req.asset_id, req.user_id)?;
 
-        self.catalog_db
-            .update_raw_audio(req.track_id, &req.asset_id)
+        match self
+            .catalog_db
+            .update_raw_audio(req.track_id, req.user_id, &req.asset_id)
             .await
-            .map_err(|_| Status::internal("failed to set raw audio"))?;
+        {
+            Ok(_) => {}
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("track not found")),
+            Err(_) => return Err(Status::internal("failed to set raw audio")),
+        }
 
         let res = self
             .processing_requests_publisher
@@ -272,18 +300,6 @@ impl Tracks for TracksService {
         }
 
         Ok(Response::new(Empty {}))
-    }
-
-    async fn check_owner(
-        &self,
-        req: Request<CheckTrackOwnerReq>,
-    ) -> Result<Response<Empty>, Status> {
-        let req = req.into_inner();
-
-        match self.catalog_db.check_owner(req.track_id, req.user_id).await {
-            Ok(_) => Ok(Response::new(Empty {})),
-            Err(_) => Err(Status::unauthenticated("not authenticated")),
-        }
     }
 
     async fn get_user_tracks(

@@ -8,7 +8,7 @@ use crate::{
     message_queue::deletions::{DeletionMessage, DeletionsPublisher},
     proto::{
         BasicPlaylistData, BasicPlaylistPage, BasicPlaylistsData, BasicTrackData,
-        CheckPlaylistOwnerReq, CreatePlaylistReq, Empty, GetBasicPlaylistsReq, GetPlaylistReq,
+        CreatePlaylistReq, DeletePlaylistReq, Empty, GetBasicPlaylistsReq, GetPlaylistReq,
         GetPlaylistTracksReq, GetUserPlaylistsReq, PlaylistForTrackData, PlaylistId,
         PlaylistMembershipData, PlaylistPlayReq, PlaylistTrackPage, PlaylistsForTrackPage,
         PlaylistsForTrackReq, RecentActionsReq, SearchReq, TogglePlaylistTrackReq, TrendingReq,
@@ -90,27 +90,26 @@ impl Playlists for PlaylistsService {
         Ok(Response::new(BasicPlaylistsData { playlists }))
     }
 
-    async fn delete_playlist(&self, req: Request<PlaylistId>) -> Result<Response<Empty>, Status> {
+    async fn delete_playlist(
+        &self,
+        req: Request<DeletePlaylistReq>,
+    ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
+
+        match self
+            .catalog_db
+            .check_owner(req.playlist_id, req.user_id)
+            .await
+        {
+            Ok(_) => {}
+            Err(sqlx::Error::RowNotFound) => return Err(Status::not_found("playlist not found")),
+            Err(_) => return Err(Status::internal("failed to check playlist owner")),
+        }
 
         self.deletions_publisher
             .send_deletion(DeletionMessage::Playlists(vec![req.playlist_id]))
             .await
             .map_err(|_| Status::internal("failed to send playlist deletion"))?;
-
-        Ok(Response::new(Empty {}))
-    }
-
-    async fn check_owner(
-        &self,
-        req: Request<CheckPlaylistOwnerReq>,
-    ) -> Result<Response<Empty>, Status> {
-        let req = req.into_inner();
-
-        self.catalog_db
-            .check_owner(req.playlist_id, req.user_id)
-            .await
-            .map_err(|_| Status::unauthenticated("not uploader"))?;
 
         Ok(Response::new(Empty {}))
     }
@@ -121,12 +120,15 @@ impl Playlists for PlaylistsService {
     ) -> Result<Response<Empty>, Status> {
         let req = req.into_inner();
 
-        self.catalog_db
-            .update_playlist(req.playlist_id, &req.new_name, req.is_visible)
+        match self
+            .catalog_db
+            .update_playlist(req.playlist_id, req.user_id, &req.new_name, req.is_visible)
             .await
-            .map_err(|_| Status::internal("failed to update playlist"))?;
-
-        Ok(Response::new(Empty {}))
+        {
+            Ok(_) => Ok(Response::new(Empty {})),
+            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("playlist not found")),
+            Err(_) => Err(Status::internal("failed to update playlist")),
+        }
     }
 
     async fn get_user_playlists(
@@ -179,13 +181,15 @@ impl Playlists for PlaylistsService {
     ) -> Result<Response<PlaylistMembershipData>, Status> {
         let req = req.into_inner();
 
-        let is_added = self
+        match self
             .catalog_db
-            .toggle_playlist_track(req.playlist_id, req.track_id)
+            .toggle_playlist_track(req.playlist_id, req.track_id, req.user_id)
             .await
-            .map_err(|_| Status::internal("failed to toggle playlist track"))?;
-
-        Ok(Response::new(PlaylistMembershipData { is_added }))
+        {
+            Ok(is_added) => Ok(Response::new(PlaylistMembershipData { is_added })),
+            Err(sqlx::Error::RowNotFound) => Err(Status::not_found("playlist or track not found")),
+            Err(_) => Err(Status::internal("failed to toggle playlist track")),
+        }
     }
 
     async fn get_playlists_for_track(

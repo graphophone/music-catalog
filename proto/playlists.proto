@@ -8,8 +8,7 @@ service Playlists {
     rpc GetBasicPlaylist(GetPlaylistReq) returns (BasicPlaylistData);
     rpc GetBasicPlaylists(GetBasicPlaylistsReq) returns (BasicPlaylistsData);
     rpc CreatePlaylist(CreatePlaylistReq) returns (PlaylistId);
-    rpc DeletePlaylist(PlaylistId) returns (Empty);
-    rpc CheckOwner(CheckPlaylistOwnerReq) returns (Empty);
+    rpc DeletePlaylist(DeletePlaylistReq) returns (Empty);
     rpc UpdatePlaylist(UpdatePlaylistReq) returns (Empty);
     rpc GetUserPlaylists(GetUserPlaylistsReq) returns (BasicPlaylistPage);
     rpc GetPlaylistTracks(GetPlaylistTracksReq) returns (PlaylistTrackPage);
@@ -44,6 +43,7 @@ message UpdatePlaylistReq {
     int64 playlist_id = 1;
     string new_name = 2;
     bool is_visible = 3;
+    int64 user_id = 4;
 }
 
 message CreatePlaylistReq {
@@ -90,7 +90,7 @@ message PlaylistTrackPage {
     optional int64 last_id = 2;
 }
 
-message CheckPlaylistOwnerReq {
+message DeletePlaylistReq {
     int64 playlist_id = 1;
     int64 user_id = 2;
 }
@@ -98,6 +98,7 @@ message CheckPlaylistOwnerReq {
 message TogglePlaylistTrackReq {
     int64 playlist_id = 1;
     int64 track_id = 2;
+    int64 user_id = 3;
 }
 
 message PlaylistMembershipData {
